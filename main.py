@@ -4,8 +4,8 @@ import argparse
 import logging
 from typing import Optional
 
-from pipeline import run_pipeline
-from settings import load_config
+from core.pipeline import run_pipeline
+from core.settings import load_config
 
 
 def _setup_logging(level: str) -> None:
@@ -32,7 +32,7 @@ def main(argv: Optional[list] = None) -> int:
         mode = "schedule"
 
     if mode == "schedule":
-        from schedule_layer import start_scheduler
+        from layer.schedule_layer import start_scheduler
         start_scheduler(cfg, lambda: run_pipeline(cfg))
     else:
         run_pipeline(cfg)

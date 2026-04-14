@@ -10,8 +10,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from config import Config
-from data_layer import QuoteBundle
-from fundamental_layer import FundamentalData, is_tw_etf
+from .data_layer import QuoteBundle
+from .fundamental_layer import FundamentalData, is_tw_etf
+from .tw_name_layer import resolve_names_for_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,9 @@ _FUND_RULES: List[Tuple[str, float]] = [
 @dataclass(frozen=True)
 class QuantResult:
     ticker: str
-    name: str
+    name: str                 # 顯示用：優先中文簡稱
+    name_zh: str              # tw_stock_names.json；可能為空
+    name_en: str              # yfinance shortName
     price: float
     rsi: float
     score: float
@@ -113,8 +116,17 @@ def _indicators(df: pd.DataFrame) -> pd.DataFrame:
     direction  = close.diff().map(lambda x: 1 if x > 0 else (-1 if x < 0 else 0))
     out["OBV"] = (direction * volume).cumsum()
     out["VOL_MA5"] = volume.rolling(5).mean()
+    out["VOL_MA20"] = volume.rolling(20).mean()
 
     return out
+
+
+def build_indicator_frame(bundle: QuoteBundle) -> Optional[pd.DataFrame]:
+    """供掃描與外部模組重用，與 analyze() 相同指標欄位。"""
+    df = _indicators(bundle.ohlcv)
+    if len(df) < 65:
+        return None
+    return df
 
 
 def _score_tech(
@@ -253,7 +265,11 @@ def analyze(
     atr        = float(lat["ATR"])
     volume     = float(lat["Volume"])
     vol_ma5_v  = float(lat["VOL_MA5"])
+    vol_ma20_v = float(lat["VOL_MA20"])
     vol_ratio  = round(volume / vol_ma5_v, 2) if vol_ma5_v > 0 else 0.0
+    vol_ratio_20 = (
+        round(volume / vol_ma20_v, 2) if vol_ma20_v > 0 else 0.0
+    )
     week52_high = float(df["Close"].rolling(252, min_periods=60).max().iloc[-1])
 
     score_tech, tech_signals = _score_tech(
@@ -275,9 +291,13 @@ def analyze(
     all_signals = tuple(tech_signals + fund_signals)
     total_score = round(score_tech + score_fund, 1)
 
+    name_zh, name_en, display_name = resolve_names_for_ticker(bundle.ticker, bundle.name)
+
     return QuantResult(
         ticker=bundle.ticker,
-        name=bundle.name,
+        name=display_name,
+        name_zh=name_zh,
+        name_en=name_en,
         price=price,
         rsi=rsi,
         score=total_score,
@@ -310,5 +330,6 @@ def analyze(
             "obv_trend":    "上升" if float(lat["OBV"]) > float(df["OBV"].iloc[-6]) else "下降",
             "week52_high":  round(week52_high, 2),
             "vol_ratio":    vol_ratio,
+            "vol_ratio_20": vol_ratio_20,
         },
     )
