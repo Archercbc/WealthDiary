@@ -118,7 +118,7 @@ def read_portfolio(cfg: Config) -> Tuple[Tuple[str, ...], Dict[str, PortfolioEnt
         logger.error("Notion 持股 DB 讀取失敗：%s", e)
         return (), {}
 
-    from layer.data_layer import normalize_tw_stock_code
+    from layer.l1_data import normalize_tw_stock_code
 
     code_col = cfg.notion_portfolio_code_prop or cfg.notion_ticker_prop
     shares_col = cfg.notion_portfolio_shares_prop

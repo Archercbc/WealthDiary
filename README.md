@@ -1,8 +1,21 @@
-# TrendMaster AI｜全自動台股偵測與分析系統
+# TrendMaster AI｜台股量化偵測與本機 LLM 分析
 
-本專案為以 **Python** 為核心的 **AI 股票偵測與分析系統**：結合 **量化數據篩選（Quantitative Analysis）** 與 **大型語言模型質化分析（Qualitative Analysis）**，自動彙整技術面、籌碼面與新聞基本面，經 **動態評分引擎** 篩選後，再喚醒本機 **Ollama**（例如 Gemma 2 / Gemma 系列 26B 等）產出語意分析，最後透過 **Notion API** 建立知識庫頁面，並以 **Telegram** 推送精簡摘要，形成「輕量通知、深度閱讀」的投資輔助流程。
+本專案以 **Python** 串接 **yfinance** 報價、自訂 **量化評分**、選用 **新聞／籌碼／基本面** 資料，經 **Ollama** 本機模型產出交易計畫文字；可自 **Notion** 讀取持股、以 **Telegram** 推播排程結果並支援 **指令式 Bot**（長輪詢）。**完整模組說明、環境變數、資料流與除錯**請見 **[專案技術.md](./專案技術.md)**。
 
 > **免責聲明**：本系統僅供學習與研究用途，不構成任何投資建議。證券交易具風險，使用者應自行判斷並承擔損益。
+
+---
+
+## 快速開始（實作現況）
+
+1. **Python 3.10+**，建議使用虛擬環境。  
+2. 複製 `.env.example` 為 `.env`，填入 `OLLAMA_*`、選填 `TELEGRAM_*`、`NOTION_*` 等。  
+3. 安裝相依：`pip install -r requirements.txt`  
+4. 單次跑完整流程：`python main.py --once`  
+5. 每日排程（阻塞）：`python main.py --schedule`  
+6. Telegram 指令 Bot：`python main.py --bot` 或 `python telegram_bot_runner.py`  
+
+設定鍵名與預設值務必對齊 **`config.Config`** 與 **`core/settings.load_config()`**；若新增 `Config` 欄位未同步載入，會出現 `TypeError: Config.__init__() missing ... arguments`。
 
 ---
 
@@ -167,30 +180,9 @@
 
 ---
 
-## 專案結構（規劃）
+## 專案結構
 
-下列為目標式目錄示意，實作時可依團隊習慣微調：
-
-```
-stockMonitor/
-├── README.md
-├── config/
-│   └── config.yaml          # 評分權重、門檻、延遲與重試參數
-├── src/
-│   ├── schedule/            # APScheduler 入口
-│   ├── data/                # StockFetcher、籌碼與快取
-│   ├── indicators/          # IndicatorCalculator、型態辨識
-│   ├── scoring/             # ScoreEngine
-│   ├── news/                # NewsScraper
-│   ├── ai/                  # Ollama / LangChain、Prompt 模板
-│   ├── notion/              # NotionManager
-│   └── notify/              # Telegram
-├── tests/
-├── logs/                    # 執行日誌（可加入 .gitignore）
-├── tesst.py                 # 現有實驗／掃描腳本（範例）
-├── init_sql.py              # 證交所名單匯入 MySQL 範例（選用）
-└── requirements.txt         # 建議後續補上固定相依版本
-```
+實際目錄以 **`layer/`**（資料／指標／掃描／AI）、**`core/`**（pipeline、設定）、**`integration/`**（Notion、Telegram）為主；代號對照表為 **`data/tw_stock_names.json`**／可選 **`data/tw_stock_map.json`**（由 `scripts/build_tw_stock_map.py` 產生）。細節見 **[專案技術.md](./專案技術.md)**。
 
 ---
 
@@ -237,11 +229,13 @@ python tesst.py
 
 ## 設定說明
 
+**實際專案以根目錄 `.env`（範例：`.env.example`）與 `config.Config` / `core/settings.py` 為準**，請勿依賴下方舊版規劃中的 `config.yaml` 敘述。完整鍵名、資料流與模組對照見 **[專案技術.md](./專案技術.md)**。
+
 | 項目 | 說明 |
 |------|------|
-| **`config/config.yaml`** | 評分規則、門檻分數、各資料模組開關、重試與 `sleep` 範圍。 |
-| **環境變數（建議）** | `NOTION_TOKEN`、`NOTION_DATABASE_ID`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`OLLAMA_HOST`、`OLLAMA_MODEL` 等，避免金鑰進入版本庫。 |
-| **Ollama 模型名稱** | 與 `ollama pull` 後顯示的名稱一致；規格書中的「Gemma 26B」為能力目標，不限制官方模型命名演進。 |
+| **`.env`** | 評分門檻、兩階段掃描參數、`AI_MAX_PER_RUN`、Ollama、Telegram、Notion、清單等。 |
+| **金鑰** | 勿提交 `.env`；以環境變數注入敏感資訊。 |
+| **Ollama 模型** | 與本機 `ollama list` 名稱一致。 |
 
 ---
 

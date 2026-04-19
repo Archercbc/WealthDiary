@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 from dotenv import load_dotenv
 
 from config import Config
-from layer.data_layer import normalize_tw_stock_code
+from layer.l1_data import normalize_tw_stock_code
 
 load_dotenv()
 
@@ -98,7 +98,36 @@ def load_config() -> Config:
         market_scan_pool=_ticker_list("MARKET_SCAN", ()),
         scan_top_n=_int("SCAN_TOP_N", 20),
         sector_keywords=_str_list("SECTOR_KEYWORDS", ()),
+        stage_a_min_score=_float("STAGE_A_MIN_SCORE", 55.0),
+        stage_a_min_vol_ratio=_float("STAGE_A_MIN_VOL_RATIO", 1.2),
+        ai_max_per_run=_int("AI_MAX_PER_RUN", 5),
+        scan_top_ai_min=_int("SCAN_TOP_AI_MIN", 3),
+        scan_stage_a_workers=_int("SCAN_STAGE_A_WORKERS", 20),
+        scan_stage_b_workers=_int("SCAN_STAGE_B_WORKERS", 10),
+        stage_b_ma60_bonus=_float("STAGE_B_MA60_BONUS", 5.0),
+        stage_b_ma60_penalty=_float("STAGE_B_MA60_PENALTY", 3.0),
+        stage_b_near_52w_ratio=_float("STAGE_B_NEAR_52W_RATIO", 0.95),
+        stage_b_near_52w_penalty=_float("STAGE_B_NEAR_52W_PENALTY", 8.0),
+        stage_b_pe_high=_float("STAGE_B_PE_HIGH", 60.0),
+        stage_b_pe_high_penalty=_float("STAGE_B_PE_HIGH_PENALTY", 5.0),
+        stage_b_pe_extreme=_float("STAGE_B_PE_EXTREME", 80.0),
+        stage_b_pe_extreme_penalty=_float("STAGE_B_PE_EXTREME_PENALTY", 15.0),
+        stage_b_eps_negative_penalty=_float("STAGE_B_EPS_NEGATIVE_PENALTY", 25.0),
+        ollama_num_predict=_int("OLLAMA_NUM_PREDICT", 450),
+        ollama_temperature=_float("OLLAMA_TEMPERATURE", 0.25),
+        ai_cache_enabled=_bool("AI_CACHE_ENABLED", True),
         # 功能開關
         news_enabled=_bool("NEWS_ENABLED", True),
         chip_data_enabled=_bool("CHIP_DATA_ENABLED", True),
+        user_trading_style=_str("USER_TRADING_STYLE", "swing"),
+        sqlite_quote_cache_enabled=_bool("SQLITE_QUOTE_CACHE_ENABLED", True),
+        sqlite_cache_path=_str("SQLITE_CACHE_PATH", "output/quote_cache.sqlite"),
+        sqlite_aux_cache_enabled=_bool("SQLITE_AUX_CACHE_ENABLED", True),
+        news_cache_ttl_seconds=_int("NEWS_CACHE_TTL_SECONDS", 21600),
+        scan_history_enabled=_bool("SCAN_HISTORY_ENABLED", True),
+        factor_ic_scoring_enabled=_bool("FACTOR_IC_SCORING_ENABLED", True),
+        factor_ic_weights_path=_str("FACTOR_IC_WEIGHTS_PATH", "output/ic_weights.json"),
+        capital_per_trade_pct=_float("CAPITAL_PER_TRADE_PCT", 0.02),
+        total_capital=_float("TOTAL_CAPITAL", 0.0),
+        ic_auto_update_enabled=_bool("IC_AUTO_UPDATE_ENABLED", False),
     )

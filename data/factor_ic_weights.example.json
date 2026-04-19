@@ -1,0 +1,8 @@
+{
+  "_comment": "複製為 output/ic_weights.json 或設定 FACTOR_IC_WEIGHTS_PATH。鍵名須與 layer/factors.py（Factor Zoo）一致；未列者仍會用 factors.DEFAULT_IC_WEIGHTS 合併。",
+  "mom_5d": 0.1,
+  "mom_20d": 0.12,
+  "macd_hist_n": 0.1,
+  "rsi_mean_rev": 0.08,
+  "vol_ratio": 0.1
+}

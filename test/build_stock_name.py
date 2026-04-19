@@ -59,7 +59,8 @@ def build_map():
 def main():
     out = build_map()
 
-    save_path = Path("tw_stock_names.json")
+    save_path = Path("data") / "tw_stock_names.json"
+    save_path.parent.mkdir(parents=True, exist_ok=True)
     save_path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"✅ 已輸出 {save_path}，共 {len(out)} 檔股票")

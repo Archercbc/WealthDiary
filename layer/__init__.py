@@ -1,1 +1,1 @@
-"""業務邏輯層（行情、分析、持久化等）。"""
+"""五層業務邏輯：l1_data → l2_intel → l3_signals → l4_history → l5_runtime。"""
