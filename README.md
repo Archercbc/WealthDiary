@@ -6,29 +6,49 @@
 
 ---
 
-## 快速開始（實作現況）
+## 第一次使用（建議順序）
 
-1. **Python 3.10+**，建議使用虛擬環境。  
-2. 複製 `.env.example` 為 `.env`，填入 `OLLAMA_*`、選填 `TELEGRAM_*`、`NOTION_*` 等。  
-3. 安裝相依：`pip install -r requirements.txt`  
-4. 單次跑完整流程：`python main.py --once`  
-5. 每日排程（阻塞）：`python main.py --schedule`  
-6. Telegram 指令 Bot：`python main.py --bot` 或 `python telegram_bot_runner.py`  
+若你是**第一次**在本機跑這套系統，建議照下面順序做一次；完成後再用「快速開始」裡的指令日常操作。
 
-設定鍵名與預設值務必對齊 **`config.Config`** 與 **`core/settings.load_config()`**；若新增 `Config` 欄位未同步載入，會出現 `TypeError: Config.__init__() missing ... arguments`。
+| 步驟 | 做什麼 | 說明 |
+|------|--------|------|
+| 1 | 安裝 **Python 3.10+** | 需已加入 PATH。 |
+| 2 | 建立並啟用 **venv** | 見下方 [快速開始 → 虛擬環境](#1-建立並啟用虛擬環境)。 |
+| 3 | **`pip install -r requirements.txt`** | 與現行程式碼對齊的相依清單在專案根目錄。 |
+| 4 | 複製 **`.env.example` → `.env`** | **必改**：`OLLAMA_HOST`、`OLLAMA_MODEL`（名稱須與本機 `ollama list` 一致）。**選填**：`TELEGRAM_*`、`NOTION_*`、持倉／關注清單、`SECTOR_KEYWORDS` 等。 |
+| 5 | 安裝並啟動 **Ollama**，拉模型 | 安裝 [Ollama](https://ollama.com/) 後執行例如 `ollama pull gemma3:12b`（實際以你在 `.env` 設定的 `OLLAMA_MODEL` 為準）。 |
+| 6 | **（建議）台股中文名冊** | 將對照表放在 **`data/tw_stock_names.json`**。若沒有檔案，程式會警告並暫用 yfinance 英文名。可自 TWSE/TPEx 重建：在專案根目錄執行 `python -c "from layer.l1_data import refresh_cache_from_api; print('筆數', refresh_cache_from_api())"`。可選：再跑 `python scripts/build_tw_stock_map.py` 產生 **`data/tw_stock_map.json`**。 |
+| 7 | **（選用）MySQL** | 若要用 **`scan_history`**、**`--backfill-returns`**、**`--run-ic-calibration`** 等，請設定 `MYSQL_HOST`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE` 或單一 **`DATABASE_URL`**（格式見 `.env.example`）。未設定時行情仍可主要靠 **yfinance** 與 **SQLite**（`SQLITE_CACHE_PATH`）。 |
+| 8 | **第一次跑主流程** | **`python main.py --once`**：市場掃描、候選寫入 `output/candidates.jsonl`、持倉／關注量化快照、條件符合時呼叫 AI 等（實際行為依 `.env`）。**不必**先建歷史回測；有 MySQL 時當次掃描也會寫入 `scan_history`。 |
+| 9 | **（選用）一鍵歷史回測／IC 準備** | 需 MySQL 與股池：**`python main.py --history-backtest`** 會以 **yfinance 真實日線** 建 **`scan_history`**、回填 **T+5／T+20**、再（預設）寫 **IC 權重**；可加 **`--no-ic`**、**`--lookback`**、**`--history-returns-limit`**。進階仍可拆成 **`--backfill-signals`** 等三指令。 |
+| 10 | **之後** | 排程：`python main.py --schedule`；Telegram 指令 Bot：`python main.py --bot`（或 `python telegram_bot_runner.py`）。 |
+
+**設定與程式欄位**必須對齊 **`config.Config`** 與 **`core/settings.load_config()`**；若在 `Config` 新增欄位卻未在 `load_config()` 載入，執行時會出現 `TypeError: Config.__init__() missing ... arguments`。
+
+更細的模組與資料流見 **[專案技術.md](./專案技術.md)**。
+
+---
+
+## 快速開始（日常指令）
+
+1. 啟用 venv 後：**`python main.py --once`**（單次完整流程）  
+2. **`python main.py --schedule`**（每日排程，阻塞）  
+3. **`python main.py --bot`**（Telegram 指令 Bot，阻塞）  
 
 ---
 
 ## 目錄
 
+- [第一次使用（建議順序）](#第一次使用建議順序)
+- [快速開始（日常指令）](#快速開始日常指令)
 - [專案願景](#專案願景)
 - [系統核心架構（五層模型）](#系統核心架構五層模型)
 - [標準運作工作流（SOP）](#標準運作工作流sop)
 - [技術棧總覽](#技術棧總覽)
 - [階段性開發里程碑](#階段性開發里程碑)
 - [環境需求](#環境需求)
-- [專案結構（規劃）](#專案結構規劃)
-- [快速開始](#快速開始)
+- [專案結構](#專案結構)
+- [快速開始（環境與安裝步驟）](#快速開始環境與安裝步驟)
 - [設定說明](#設定說明)
 - [風險與應對策略](#風險與應對策略)
 - [授權與貢獻](#授權與貢獻)
@@ -182,11 +202,11 @@
 
 ## 專案結構
 
-實際目錄以 **`layer/`**（資料／指標／掃描／AI）、**`core/`**（pipeline、設定）、**`integration/`**（Notion、Telegram）為主；代號對照表為 **`data/tw_stock_names.json`**／可選 **`data/tw_stock_map.json`**（由 `scripts/build_tw_stock_map.py` 產生）。細節見 **[專案技術.md](./專案技術.md)**。
+實際目錄以 **`layer/`**（**`l1_data`** 行情與快取、**`l2_intel`** 籌碼／基本面／新聞／大盤、**`signals_stock_layer`** 單券評分、**`scan_stock_layer`** 全市場掃描與因子、**`l4_history`** 回填與 IC、**`l5_runtime`** 排程與輸出）、**`core/`**（pipeline、`ai_stack`、設定）、**`integration/`**（Notion、Telegram）為主。代號對照表為 **`data/tw_stock_names.json`**／可選 **`data/tw_stock_map.json`**（由 `scripts/build_tw_stock_map.py` 產生）。細節見 **[專案技術.md](./專案技術.md)**。
 
 ---
 
-## 快速開始
+## 快速開始（環境與安裝步驟）
 
 ### 1. 建立並啟用虛擬環境
 
@@ -208,22 +228,23 @@ source venv/bin/activate
 
 ### 2. 安裝相依套件
 
-專案若尚未提供 `requirements.txt`，請依「技術棧總覽」自行安裝；最小實驗可包含：
-
 ```bash
-pip install yfinance pandas ollama requests beautifulsoup4
+pip install -r requirements.txt
 ```
 
-（Phase 2 之後再補：`pandas-ta`, `pyyaml`, `notion-client`, `python-telegram-bot`, `apscheduler` 等。）
+主要套件包含：`yfinance`、`pandas`、`ollama`、`APScheduler`、`python-dotenv`、`notion-client`、`PyMySQL` 等（以 `requirements.txt` 為準）。
 
-### 3. 執行現有範例腳本
+### 3. 設定環境變數
 
-- **`tesst.py`**：以 `yfinance` 取價並計算部分指標，再呼叫 Ollama 產出簡短分析（需本機已安裝對應模型名稱）。  
-- **`init_sql.py`**：自證交所頁面抓取上市股票清單並寫入 MySQL（需先建庫、修改連線字串）。
+複製 **`.env.example`** 為 **`.env`**，依 [第一次使用](#第一次使用建議順序) 填寫 **Ollama** 與選用之 **Telegram／Notion／MySQL**。
+
+### 4. 執行主程式
 
 ```bash
-python tesst.py
+python main.py --once
 ```
+
+其他常用參數：`--schedule`、`--bot`、`--backfill-returns`、`--backfill-signals`、`--run-ic-calibration`（後三者需 MySQL 與既有資料，見 `main.py --help`）。
 
 ---
 

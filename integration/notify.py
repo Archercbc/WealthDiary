@@ -24,8 +24,8 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 
 from config import Config
-
-from layer.l3_signals import QuantResult, calc_position
+from integration.notion_layer import PortfolioEntry, read_portfolio
+from layer.signals_stock_layer import QuantResult, calc_position
 
 
 
@@ -316,17 +316,19 @@ def format_quant_snapshot_block(
     )
 
 
-def send_raw_text(cfg: Config, text: str) -> None:
+def send_raw_text(cfg: Config, text: str) -> bool:
     if not cfg.telegram_bot_token or not cfg.telegram_chat_id:
         logger.debug("略過 Telegram：Token 或 Chat ID 未設定")
-        return
+        return False
     if not text.strip():
-        return
+        return False
     try:
         for chunk in _split_chunks(text):
             _post(cfg.telegram_bot_token, cfg.telegram_chat_id, chunk)
+        return True
     except Exception:
         logger.exception("Telegram 發送失敗（raw）")
+        return False
 
 
 
@@ -410,6 +412,33 @@ def send_market_scan_leaderboard(cfg: Config, top_rows: list, *, limit: int = 10
         return
     if not top_rows:
         return
+    if getattr(cfg, "use_simple_mode", False):
+        lines = [
+            "今日股票雷達 Top {}".format(min(limit, len(top_rows))),
+            "",
+        ]
+        for i, row in enumerate(top_rows[:limit], start=1):
+            q = getattr(row, "q", None)
+            simple = getattr(row, "simple_score", None)
+            if q is None or simple is None:
+                continue
+            code = getattr(row, "code", q.ticker.split(".")[0])
+            nm = q.name_zh or q.name or code
+            lines.append(f"【今日候選 #{i}】{code} {nm}")
+            lines.append(f"總分：{simple.total_score} / 100")
+            lines.append(f"類型：{simple.stock_type}")
+            lines.append(f"均線：{simple.ma_label}")
+            lines.append(f"量能：{simple.volume_label}")
+            lines.append(f"籌碼：{simple.chip_label}")
+            lines.append(f"結論：{simple.conclusion}")
+            lines.append("")
+        text = "\n".join(lines).rstrip()
+        try:
+            for chunk in _split_chunks(text):
+                _post(cfg.telegram_bot_token, cfg.telegram_chat_id, chunk)
+        except Exception:
+            logger.exception("Telegram Simple Radar 發送失敗")
+        return
     lines = [
         "📊 今日市場掃描（兩階段精篩）",
         f"候選池 Top {min(limit, len(top_rows))}（精篩分=Stage B 加權，非純綜合分）",
@@ -491,7 +520,12 @@ def _help_text() -> str:
     )
 
 
-def _dispatch(cfg: Config, text: str) -> str:
+def _dispatch(
+    cfg: Config,
+    text: str,
+    *,
+    portfolio_snapshot: tuple[tuple[str, ...], dict[str, PortfolioEntry]] | None = None,
+) -> str:
     from core.pipeline import (
         cmd_analyze_ticker,
         cmd_market_scan_codes,
@@ -515,20 +549,26 @@ def _dispatch(cfg: Config, text: str) -> str:
         return cmd_market_scan_codes(cfg)
     if cmd == "/my_stock":
         if not arg:
-            return cmd_portfolio_quant_summary(cfg, send_telegram=False)
+            return cmd_portfolio_quant_summary(
+                cfg, send_telegram=False, portfolio=portfolio_snapshot
+            )
         code = re.sub(r"\D", "", arg)
         if not code:
             return "請輸入：/my_stock 2330"
-        return cmd_analyze_ticker(cfg, code, send_telegram=False)
+        return cmd_analyze_ticker(
+            cfg, code, send_telegram=False, portfolio=portfolio_snapshot
+        )
     if cmd == "/watchlist":
         return cmd_watchlist_quant_summary(cfg, send_telegram=False)
     if cmd == "/risk":
-        return cmd_risk_summary(cfg)
+        return cmd_risk_summary(cfg, portfolio=portfolio_snapshot)
     if cmd in ("/analyze", "/why", "/report"):
         code = re.sub(r"\D", "", arg)
         if not code:
             return f"請輸入：{cmd} 2330"
-        return cmd_analyze_ticker(cfg, code, send_telegram=False)
+        return cmd_analyze_ticker(
+            cfg, code, send_telegram=False, portfolio=portfolio_snapshot
+        )
     if cmd == "/top":
         if arg.isdigit():
             return cmd_top_n_plans(cfg, int(arg))
@@ -559,7 +599,9 @@ def run_bot_polling(cfg: Config) -> None:
                 logger.warning("getUpdates 非 ok：%s", data)
                 time.sleep(3)
                 continue
-            for upd in data.get("result", []):
+            batch = data.get("result", [])
+            pf_snap = read_portfolio(cfg) if batch else None
+            for upd in batch:
                 offset = int(upd["update_id"]) + 1
                 msg = upd.get("message") or upd.get("edited_message")
                 if not msg:
@@ -570,7 +612,7 @@ def run_bot_polling(cfg: Config) -> None:
                 if chat_id is None:
                     continue
                 try:
-                    reply = _dispatch(cfg, text)
+                    reply = _dispatch(cfg, text, portfolio_snapshot=pf_snap)
                     _post_message(token, chat_id, reply)
                 except Exception:
                     logger.exception("處理訊息失敗")

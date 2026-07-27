@@ -1,41 +1,45 @@
 """
-主流程：合併來源（Notion 持股 / .env 關注 / 市場掃描）→ 去重 → 逐檔分析 → JSON 紀錄與 Telegram。
-
-排程：兩階段掃描 → 排行榜 → 候選前 K 檔深度 AI（評估是否納入關注）→ 持倉／關注量化快照。
-指令：關注／掃描語境強制 AI；持倉僅在達分數門檻時跑 AI（已買進不做強制長文）。
+主流程：ETF 持股更新 → 持股異動推播 → 技術篩選 → 深度 AI → 持倉/關注快照。
 """
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
-from typing import FrozenSet, Optional
+from typing import Dict, FrozenSet, Optional, Tuple
 
 from config import Config
 from integration.notion_layer import PortfolioEntry, read_portfolio
-from core.ai_stack import generate_analysis
+from core.ai_stack import generate_analysis, build_reasoning_states
 from layer.l1_data import fetch_quote
 from layer.l2_intel import fetch_chip_data, fetch_fundamental, fetch_news
-from core.ai_stack import build_reasoning_states
 from integration.notify import (
     format_quant_snapshot_block,
     format_report_message,
     send_market_scan_leaderboard,
     send_raw_text,
 )
-from layer.l3_signals import analyze, run_two_stage_scan, write_candidates_jsonl
+from layer.scan_stock_layer import run_two_stage_scan, write_candidates_jsonl
+from layer.signals_stock_layer import analyze, effective_ai_score_threshold
 from layer.l5_runtime import publish
 
 from .analysis_types import AnalysisMode
 
 logger = logging.getLogger(__name__)
 
+PortfolioSnapshot = Tuple[Tuple[str, ...], Dict[str, PortfolioEntry]]
+
 
 def _resolve_modes_and_entry(
     cfg: Config,
     code: str,
+    *,
+    portfolio: Optional[PortfolioSnapshot] = None,
 ) -> tuple[FrozenSet[AnalysisMode], Optional[PortfolioEntry]]:
-    notion_pf_codes, pf_entries = read_portfolio(cfg)
+    if portfolio is None:
+        notion_pf_codes, pf_entries = read_portfolio(cfg)
+    else:
+        notion_pf_codes, pf_entries = portfolio
     codes_set = set(notion_pf_codes) if notion_pf_codes else set(cfg.portfolio)
     if code in codes_set:
         return frozenset({"portfolio"}), pf_entries.get(code)
@@ -70,13 +74,14 @@ def _run_ticker(
         logger.warning("%s 無法取得行情，略過：%s", label, ticker)
         return None
 
-    resolved = bundle.ticker  # 已含正確 .TW / .TWO 後綴
+    resolved = bundle.ticker
 
     fd = None
-    try:
-        fd = fetch_fundamental(cfg, resolved)
-    except Exception:
-        logger.warning("%s 基本面擷取失敗，降級純技術：%s", label, resolved)
+    if not cfg.use_simple_mode:
+        try:
+            fd = fetch_fundamental(cfg, resolved)
+        except Exception:
+            logger.warning("%s 基本面擷取失敗，降級純技術：%s", label, resolved)
 
     q = analyze(cfg, bundle, fd)
     if q is None:
@@ -88,43 +93,39 @@ def _run_ticker(
         label, q.ticker, q.score_tech, q.score_fund, q.score, q.status_text,
     )
 
-    # ── 新聞 + 籌碼 ───────────────────────────────────────────────
-    news = fetch_news(
-        resolved,
-        company_name=(q.name_zh or q.name),
-        cfg=cfg,
-    ) if cfg.news_enabled else []
+    news = (
+        fetch_news(resolved, company_name=(q.name_zh or q.name), cfg=cfg)
+        if cfg.ai_enabled and cfg.news_enabled else []
+    )
     chip = fetch_chip_data(resolved) if cfg.chip_data_enabled else None
 
-    # ── 持倉成本（來自 Notion 持股 DB）────────────────────────────
     avg_cost: Optional[float] = None
     shares: Optional[float] = None
     if entry is not None:
         avg_cost = entry.avg_cost
         shares = entry.shares
 
-    trader_snap = build_reasoning_states(
-        q,
-        modes,
-        chip=chip,
-        fundamental=fd,
-        portfolio_avg_cost=avg_cost,
-        from_market_scan=from_market_scan,
-        cfg=cfg,
-    )
+    trader_snap = None
+    if not cfg.use_simple_mode:
+        trader_snap = build_reasoning_states(
+            q,
+            modes,
+            chip=chip,
+            fundamental=fd,
+            portfolio_avg_cost=avg_cost,
+            from_market_scan=from_market_scan,
+            cfg=cfg,
+        )
 
-    # ── 是否呼叫 AI ───────────────────────────────────────────────
     is_holding = "portfolio" in modes
     analysis = None
+    run_ai = bool(run_ai and cfg.ai_enabled)
     if not run_ai:
         logger.info("%s 量化快照（略過 AI）：%s", label, q.ticker)
     elif force_ai or force_scan_ai:
-        if force_scan_ai:
-            logger.info("%s 市場掃描條件強制 AI：%s", label, q.ticker)
         try:
             analysis = generate_analysis(
-                cfg,
-                q,
+                cfg, q,
                 modes=modes,
                 from_market_scan=from_market_scan,
                 news=news,
@@ -139,8 +140,7 @@ def _run_ticker(
     elif q.pass_ai:
         try:
             analysis = generate_analysis(
-                cfg,
-                q,
+                cfg, q,
                 modes=modes,
                 from_market_scan=from_market_scan,
                 news=news,
@@ -155,7 +155,7 @@ def _run_ticker(
     else:
         logger.info(
             "%s 分數未達門檻 %.0f（得分 %.0f），略過 AI：%s",
-            label, cfg.score_threshold, q.score, q.ticker,
+            label, effective_ai_score_threshold(cfg), q.score, q.ticker,
         )
 
     meta = {
@@ -165,40 +165,57 @@ def _run_ticker(
         "portfolio_avg_cost": avg_cost,
     }
     publish(
-        cfg,
-        q,
-        analysis,
-        meta,
+        cfg, q, analysis, meta,
         send_telegram=send_telegram,
         trader_snapshot=trader_snap,
         recommend_rank=recommend_rank,
     )
     if not run_ai:
         return format_quant_snapshot_block(
-            q,
-            avg_cost=avg_cost,
+            q, avg_cost=avg_cost,
             label="持倉" if is_holding else "關注",
             cfg=cfg,
         )
     return format_report_message(
-        q,
-        analysis,
-        meta=meta,
+        q, analysis, meta=meta,
         trader_snapshot=trader_snap,
         recommend_rank=recommend_rank,
     )
 
 
 def run_pipeline(cfg: Config) -> None:
-    # ── 三個來源 ──────────────────────────────────────────────────
-    # 1. Notion 持股（優先）→ fallback .env PORTFOLIO
+    # ── Step 1：ETF 持股更新 + 異動推播 ──────────────────────────────
+    fund_codes = list(getattr(cfg, "etf_fund_codes", ()))
+    if fund_codes:
+        try:
+            from layer.etf_portfolio import refresh_etf_holdings
+            from layer.etf_signal_layer import (
+                compute_holdings_delta,
+                format_delta_for_telegram,
+                format_holdings_table_for_telegram,
+            )
+            for fc in fund_codes:
+                record_date, holdings = refresh_etf_holdings(cfg, fc)
+                # 推播持股清單（首次或每日）
+                if holdings and cfg.etf_delta_notify:
+                    table_msg = format_holdings_table_for_telegram(
+                        holdings, fc, record_date, top_n=15
+                    )
+                    send_raw_text(cfg, table_msg)
+                # 推播異動 delta
+                if cfg.etf_delta_notify:
+                    delta = compute_holdings_delta(cfg, fc)
+                    if delta and delta.has_changes:
+                        delta_msg = format_delta_for_telegram(delta)
+                        send_raw_text(cfg, delta_msg)
+        except Exception:
+            logger.exception("ETF 持股更新失敗，繼續掃描流程")
+
+    # ── Step 2：ETF 持股池技術篩選 ────────────────────────────────────
     notion_pf_codes, pf_entries = read_portfolio(cfg)
     pf_codes = notion_pf_codes if notion_pf_codes else cfg.portfolio
-
-    # 2. 關注清單僅來自 .env WATCHLIST
     wl_codes = cfg.watchlist
 
-    # 3. 市場掃描：兩階段 → candidates.jsonl → TG 排行榜 → 前 K 檔（優先非持倉／非關注）深度 AI
     scan_records = run_two_stage_scan(cfg)
     write_candidates_jsonl(cfg, scan_records)
     send_market_scan_leaderboard(cfg, scan_records)
@@ -206,40 +223,37 @@ def run_pipeline(cfg: Config) -> None:
     pf_set = set(pf_codes)
     wl_set = set(wl_codes)
 
-    max_ai = max(1, cfg.ai_max_per_run, cfg.scan_top_ai_min)
+    # ── Step 3：候選前 K 檔深度 AI ───────────────────────────────────
     with_q = [r for r in scan_records if r.q is not None]
     scan_ai_picks: list = []
-    seen_codes: set[str] = set()
-    for r in with_q:
-        if r.code in pf_set or r.code in wl_set:
-            continue
-        if len(scan_ai_picks) >= max_ai:
-            break
-        scan_ai_picks.append(r)
-        seen_codes.add(r.code)
-    if len(scan_ai_picks) < max_ai:
+    if cfg.ai_enabled:
+        max_ai = max(1, cfg.ai_max_per_run, cfg.scan_top_ai_min)
+        seen_codes: set[str] = set()
         for r in with_q:
+            if r.code in pf_set or r.code in wl_set:
+                continue
             if len(scan_ai_picks) >= max_ai:
                 break
-            if r.code in seen_codes:
-                continue
             scan_ai_picks.append(r)
             seen_codes.add(r.code)
+        if len(scan_ai_picks) < max_ai:
+            for r in with_q:
+                if len(scan_ai_picks) >= max_ai:
+                    break
+                if r.code in seen_codes:
+                    continue
+                scan_ai_picks.append(r)
+                seen_codes.add(r.code)
 
-    rank_by_code = {
-        rec.code: i + 1 for i, rec in enumerate(with_q)
-    }
+    rank_by_code = {rec.code: i + 1 for i, rec in enumerate(with_q)}
     if scan_ai_picks:
         logger.info(
-            "=== 候選池深度 AI：%d 檔（至少前 %d 名完整計畫，上限合併=%d；優先排除持倉／關注）===",
-            len(scan_ai_picks),
-            cfg.scan_top_ai_min,
-            max_ai,
+            "=== 候選池深度 AI：%d 檔（至少前 %d 名，上限=%d）===",
+            len(scan_ai_picks), cfg.scan_top_ai_min, max_ai,
         )
     for rec in scan_ai_picks:
         _run_ticker(
-            cfg,
-            rec.code,
+            cfg, rec.code,
             frozenset({"watchlist"}),
             from_market_scan=True,
             recommend_rank=rank_by_code.get(rec.code),
@@ -248,22 +262,14 @@ def run_pipeline(cfg: Config) -> None:
             force_ai=False,
         )
 
-    logger.info(
-        "=== 持倉／關注量化快照：持倉 %d + 關注 %d ===",
-        len(pf_set),
-        len(wl_set),
-    )
-
+    # ── Step 4：持倉 / 關注量化快照 ──────────────────────────────────
+    logger.info("=== 持倉/關注快照：持倉 %d + 關注 %d ===", len(pf_set), len(wl_set))
     pf_chunks: list[str] = []
     for ticker in sorted(pf_set):
         entry = pf_entries.get(ticker)
         t = _run_ticker(
-            cfg,
-            ticker,
-            frozenset({"portfolio"}),
-            entry=entry,
-            run_ai=False,
-            send_telegram=False,
+            cfg, ticker, frozenset({"portfolio"}),
+            entry=entry, run_ai=False, send_telegram=False,
         )
         if t:
             pf_chunks.append(t)
@@ -271,11 +277,8 @@ def run_pipeline(cfg: Config) -> None:
     wl_chunks: list[str] = []
     for ticker in sorted(wl_set - pf_set):
         t = _run_ticker(
-            cfg,
-            ticker,
-            frozenset({"watchlist"}),
-            run_ai=False,
-            send_telegram=False,
+            cfg, ticker, frozenset({"watchlist"}),
+            run_ai=False, send_telegram=False,
         )
         if t:
             wl_chunks.append(t)
@@ -295,25 +298,45 @@ def run_pipeline(cfg: Config) -> None:
 
     logger.info("=== 掃描結束 ===")
 
-    if getattr(cfg, "ic_auto_update_enabled", False):
-        try:
-            from layer.l4_history import backfill_pending_returns, run_ic_calibration
 
-            nbf = backfill_pending_returns(cfg, limit=max(200, getattr(cfg, "scan_top_n", 20) * 50))
-            logger.info("IC 自動更新：報酬回填 %d 筆", nbf)
-            run_ic_calibration(cfg, min_samples=100)
-        except Exception:
-            logger.exception("IC 自動更新失敗")
+# ─── Telegram Bot 指令 ─────────────────────────────────────────────────────
 
 
 def cmd_market_scan_codes(cfg: Config) -> str:
-    from layer.l3_signals import scan_market_candidates
-
+    from layer.scan_stock_layer import scan_market_candidates
     hits = scan_market_candidates(cfg)
     if not hits:
-        return "市場掃描：無命中（請檢查 SECTOR_KEYWORDS、MARKET_SCAN 或門檻是否過嚴）。"
-    lines = [f"今日掃描命中 Top {len(hits)}：", ", ".join(hits)]
-    return "\n".join(lines)
+        return "市場掃描：無命中（請確認 ETF_FUND_CODES 或 MARKET_SCAN 設定）。"
+    return "今日掃描命中 Top {}：{}".format(len(hits), ", ".join(hits))
+
+
+def cmd_etf_holdings(cfg: Config, fund_code: str = "") -> str:
+    """查詢 ETF 最新持股清單（/etf 或 /etf 49YTW）。"""
+    fc = fund_code.strip() or (list(cfg.etf_fund_codes)[0] if cfg.etf_fund_codes else "49YTW")
+    try:
+        from layer.etf_portfolio import refresh_etf_holdings
+        from layer.etf_signal_layer import format_holdings_table_for_telegram
+        record_date, holdings = refresh_etf_holdings(cfg, fc)
+        if not holdings:
+            return f"ETF {fc} 無持股資料。"
+        return format_holdings_table_for_telegram(holdings, fc, record_date, top_n=20)
+    except Exception as e:
+        return f"取得 ETF 持股失敗：{e}"
+
+
+def cmd_etf_delta(cfg: Config, fund_code: str = "") -> str:
+    """查詢 ETF 最新持股異動（/etf_delta）。"""
+    fc = fund_code.strip() or (list(cfg.etf_fund_codes)[0] if cfg.etf_fund_codes else "49YTW")
+    try:
+        from layer.etf_signal_layer import compute_holdings_delta, format_delta_for_telegram
+        delta = compute_holdings_delta(cfg, fc)
+        if delta is None:
+            return f"ETF {fc} 尚無法計算異動（需至少兩天的資料）。"
+        if not delta.has_changes:
+            return f"ETF {fc} 今日（{delta.today_date}）無顯著持股異動。"
+        return format_delta_for_telegram(delta)
+    except Exception as e:
+        return f"計算 ETF 異動失敗：{e}"
 
 
 def cmd_analyze_ticker(
@@ -322,21 +345,19 @@ def cmd_analyze_ticker(
     *,
     modes: Optional[FrozenSet[AnalysisMode]] = None,
     send_telegram: bool = False,
+    portfolio: Optional[PortfolioSnapshot] = None,
 ) -> str:
     if modes is not None:
         ms = modes
         entry: Optional[PortfolioEntry] = None
         if "portfolio" in ms:
-            _, pf_entries = read_portfolio(cfg)
+            _, pf_entries = portfolio if portfolio is not None else read_portfolio(cfg)
             entry = pf_entries.get(code)
     else:
-        ms, entry = _resolve_modes_and_entry(cfg, code)
-    # 關注＝是否買進決策 → 強制 AI；持倉＝部位管理 → 僅達 q.pass_ai 才跑 AI
+        ms, entry = _resolve_modes_and_entry(cfg, code, portfolio=portfolio)
     force_ai = "portfolio" not in ms
     text = _run_ticker(
-        cfg,
-        code,
-        ms,
+        cfg, code, ms,
         entry=entry,
         send_telegram=send_telegram,
         run_ai=True,
@@ -345,8 +366,16 @@ def cmd_analyze_ticker(
     return text or f"無法分析 {code}（無行情或資料不足）。"
 
 
-def cmd_portfolio_quant_summary(cfg: Config, *, send_telegram: bool = False) -> str:
-    notion_pf_codes, pf_entries = read_portfolio(cfg)
+def cmd_portfolio_quant_summary(
+    cfg: Config,
+    *,
+    send_telegram: bool = False,
+    portfolio: Optional[PortfolioSnapshot] = None,
+) -> str:
+    if portfolio is None:
+        notion_pf_codes, pf_entries = read_portfolio(cfg)
+    else:
+        notion_pf_codes, pf_entries = portfolio
     codes = list(notion_pf_codes) if notion_pf_codes else list(cfg.portfolio)
     if not codes:
         return "持倉：未設定 Notion 持股或 .env PORTFOLIO。"
@@ -354,12 +383,8 @@ def cmd_portfolio_quant_summary(cfg: Config, *, send_telegram: bool = False) -> 
     for c in codes:
         entry = pf_entries.get(c)
         t = _run_ticker(
-            cfg,
-            c,
-            frozenset({"portfolio"}),
-            entry=entry,
-            run_ai=False,
-            send_telegram=send_telegram,
+            cfg, c, frozenset({"portfolio"}),
+            entry=entry, run_ai=False, send_telegram=send_telegram,
         )
         if t:
             chunks.append(t)
@@ -367,7 +392,6 @@ def cmd_portfolio_quant_summary(cfg: Config, *, send_telegram: bool = False) -> 
 
 
 def cmd_portfolio_reports(cfg: Config, *, send_telegram: bool = False) -> str:
-    """相容舊名稱：等同持倉量化摘要（不跑 AI）。"""
     return cmd_portfolio_quant_summary(cfg, send_telegram=send_telegram)
 
 
@@ -378,11 +402,8 @@ def cmd_watchlist_quant_summary(cfg: Config, *, send_telegram: bool = False) -> 
     chunks: list[str] = []
     for c in codes:
         t = _run_ticker(
-            cfg,
-            c,
-            frozenset({"watchlist"}),
-            run_ai=False,
-            send_telegram=send_telegram,
+            cfg, c, frozenset({"watchlist"}),
+            run_ai=False, send_telegram=send_telegram,
         )
         if t:
             chunks.append(t)
@@ -390,51 +411,48 @@ def cmd_watchlist_quant_summary(cfg: Config, *, send_telegram: bool = False) -> 
 
 
 def cmd_watchlist_reports(cfg: Config, *, send_telegram: bool = False) -> str:
-    """相容舊名稱：等同關注量化摘要（不跑 AI）。"""
     return cmd_watchlist_quant_summary(cfg, send_telegram=send_telegram)
 
 
 def cmd_top_scan_list(cfg: Config, limit: int = 10) -> str:
     path = Path(cfg.analysis_output_dir) / "candidates.jsonl"
     if not path.is_file():
-        return "尚無候選資料：請先執行排程或 `python main.py --once`。"
-    raw_lines = path.read_text(encoding="utf-8").strip().splitlines()
+        return "尚無候選資料：請先執行 `python main.py --once`。"
     recs: list[dict] = []
-    for line in raw_lines:
-        line = line.strip()
-        if not line:
+    for line in path.read_text(encoding="utf-8").strip().splitlines():
+        if not line.strip():
             continue
         try:
             recs.append(json.loads(line))
         except json.JSONDecodeError:
             continue
     if not recs:
-        return "候選池為空：請先執行市場掃描。"
+        return "候選池為空。"
     limit = max(1, min(limit, len(recs), 50))
-    out: list[str] = [
-        f"📊 今日候選池 Top {limit}（candidates.jsonl）",
-        "",
-    ]
+    out: list[str] = [f"📊 今日候選池 Top {limit}", ""]
     for rec in recs[:limit]:
         rank = rec.get("rank", "?")
         code = rec.get("code", "?")
         name = rec.get("name", "")
-        try:
-            sb = float(rec.get("stage_b_rank_score", 0))
-        except (TypeError, ValueError):
-            sb = 0.0
-        try:
-            tot = float(rec.get("total_0_100", 0))
-        except (TypeError, ValueError):
-            tot = 0.0
-        out.append(f"#{rank} {code} {name}  精篩{sb:.0f}  綜合{tot:.0f}")
+        simple = rec.get("simple_score") if isinstance(rec.get("simple_score"), dict) else None
+        if cfg.use_simple_mode and simple:
+            out.append(
+                f"#{rank} {code} {name}  總分{float(simple.get('total', 0)):.0f}/100  "
+                f"{simple.get('type', '觀察')}  {simple.get('volume_label', '')}"
+            )
+            continue
+        sb = float(rec.get("stage_b_rank_score", 0))
+        tot = float(rec.get("total_0_100", 0))
+        etf_sig = rec.get("etf_signal_type", "")
+        sig_tag = f" 🆕{etf_sig}" if etf_sig else ""
+        out.append(f"#{rank} {code} {name}  精篩{sb:.0f}  綜合{tot:.0f}{sig_tag}")
     return "\n".join(out)
 
 
 def cmd_top_n_plans(cfg: Config, n: int) -> str:
     path = Path(cfg.analysis_output_dir) / "candidates.jsonl"
     if not path.is_file():
-        return "尚無候選資料：請先執行排程或 `python main.py --once`。"
+        return "尚無候選資料：請先執行 `python main.py --once`。"
     recs: list[dict] = []
     for line in path.read_text(encoding="utf-8").strip().splitlines():
         if not line.strip():
@@ -452,28 +470,27 @@ def cmd_top_n_plans(cfg: Config, n: int) -> str:
         if not code:
             continue
         rr_raw = rec.get("rank")
-        rr: Optional[int]
-        if isinstance(rr_raw, (int, float)):
-            rr = int(rr_raw)
-        else:
-            rr = None
+        rr: Optional[int] = int(rr_raw) if isinstance(rr_raw, (int, float)) else None
         text = _run_ticker(
-            cfg,
-            code,
-            frozenset({"watchlist"}),
+            cfg, code, frozenset({"watchlist"}),
             from_market_scan=True,
             recommend_rank=rr,
-            run_ai=True,
-            force_ai=True,
-            send_telegram=False,
+            run_ai=True, force_ai=True, send_telegram=False,
         )
         if text:
             chunks.append(text)
-    return "\n\n---\n\n".join(chunks) if chunks else "無法產生交易計畫（行情或 AI 失敗）。"
+    return "\n\n---\n\n".join(chunks) if chunks else "無法產生交易計畫。"
 
 
-def cmd_risk_summary(cfg: Config) -> str:
-    notion_pf_codes, pf_entries = read_portfolio(cfg)
+def cmd_risk_summary(
+    cfg: Config,
+    *,
+    portfolio: Optional[PortfolioSnapshot] = None,
+) -> str:
+    if portfolio is None:
+        notion_pf_codes, pf_entries = read_portfolio(cfg)
+    else:
+        notion_pf_codes, pf_entries = portfolio
     codes = list(notion_pf_codes) if notion_pf_codes else list(cfg.portfolio)
     if not codes:
         return "風險：無持倉資料。"

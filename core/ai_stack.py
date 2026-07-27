@@ -8,7 +8,8 @@ import hashlib
 import json
 import logging
 import math
-from datetime import date
+import sqlite3
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional
 
@@ -25,7 +26,7 @@ from layer.l2_intel import (
     format_chip_for_prompt,
     is_tw_etf,
 )
-from layer.l3_signals import QuantResult, calc_position
+from layer.signals_stock_layer import QuantResult, calc_position
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,27 @@ def _cache_path(cfg: Config) -> Path:
     return Path(cfg.analysis_output_dir) / "ai_response_cache.json"
 
 
-# --- AI 快取（同日同價不重打）---
+def _sqlite_cache_path(cfg: Config) -> Path:
+    p = Path(cfg.sqlite_cache_path)
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    return p
+
+
+def _ensure_ai_cache_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_analysis_cache (
+            cache_key TEXT NOT NULL PRIMARY KEY,
+            body TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+
+
+# --- AI 快取（同日同價不重打；SQLite WAL，避免多執行緒寫入 JSON 競態）---
 def cache_key(ticker: str, close_price: float) -> str:
     d = date.today().isoformat()
     px = round(float(close_price), 2)
@@ -45,38 +66,57 @@ def cache_key(ticker: str, close_price: float) -> str:
 def load_cached_analysis(cfg: Config, ticker: str, close_price: float) -> Optional[str]:
     if not cfg.ai_cache_enabled:
         return None
-    path = _cache_path(cfg)
-    if not path.is_file():
+    key = cache_key(ticker, close_price)
+    db_path = _sqlite_cache_path(cfg)
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(db_path), timeout=30) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            _ensure_ai_cache_table(conn)
+            row = conn.execute(
+                "SELECT body FROM ai_analysis_cache WHERE cache_key=?",
+                (key,),
+            ).fetchone()
+        if row and isinstance(row[0], str) and row[0].strip():
+            logger.info("AI 快取命中：%s @ %.2f", ticker, close_price)
+            return row[0].strip()
+    except (OSError, sqlite3.Error) as e:
+        logger.debug("AI 快取（SQLite）讀取失敗：%s", e)
+    legacy = _cache_path(cfg)
+    if not legacy.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(legacy.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    key = cache_key(ticker, close_price)
     entry = data.get(key)
     if not isinstance(entry, str) or not entry.strip():
         return None
-    logger.info("AI 快取命中：%s @ %.2f", ticker, close_price)
+    logger.info("AI 快取命中（舊 JSON）：%s @ %.2f", ticker, close_price)
     return entry.strip()
 
 
 def save_cached_analysis(cfg: Config, ticker: str, close_price: float, text: str) -> None:
     if not cfg.ai_cache_enabled or not text.strip():
         return
-    path = _cache_path(cfg)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {}
-    if path.is_file():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            data = {}
     key = cache_key(ticker, close_price)
-    data[key] = text.strip()
+    db_path = _sqlite_cache_path(cfg)
     try:
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
-    except OSError as e:
-        logger.warning("寫入 AI 快取失敗：%s", e)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(str(db_path), timeout=30) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            _ensure_ai_cache_table(conn)
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO ai_analysis_cache (cache_key, body, updated_at)
+                VALUES (?, ?, ?)
+                """,
+                (key, text.strip(), now),
+            )
+            conn.commit()
+    except (OSError, sqlite3.Error) as e:
+        logger.warning("寫入 AI 快取（SQLite）失敗：%s", e)
 
 
 # --- 信號與交易計畫 ---
@@ -661,264 +701,171 @@ def build_decision_payload(
         "position": position_block,
     }
 
+
+_SYSTEM = """
+你是協助台股投資人做「質化推理與風險盤點」的助理。輸入中的 JSON 為程式計算出的觀測事實與狀態欄位，請只依其內容推理，勿捏造價量或財報數字。
+請用繁體中文、條列清楚；語氣中性，不提供明確買賣指令或保證報酬。若 reasoning_states 要求 ①～⑪ 等段落，請依序涵蓋；缺資料處請明說「資料不足／未提供」，勿臆測。
+""".strip()
+
+_SYSTEM_SCAN = """
+你是專注台股短線波段的量化分析助理。輸入為程式計算的事實數據。
+
+【分析重點 - 請依序回答】
+① 【結論】買進 / 觀望 / 迴避（必須明確選一個）
+② 【進場條件】現在可以進場，還是需要等什麼條件？
+③ 【關鍵信號】最強的 2-3 個技術信號是什麼？
+④ 【停損邏輯】為何停在這個位置？跌破代表什麼？
+⑤ 【目標與出場】預期漲到哪裡？分批出場區間？
+⑥ 【風險提示】最大的 1-2 個風險？
+
+語言：繁體中文，每段 2-3 句，總長不超過 400 字。
+數字：直接用 JSON 內的數值，勿捏造。
+""".strip()
+
+
+_TRADER_PLAN = """
+{header_line}
+
+【交易計畫卡（摘要骨架）】
+請在全文開頭簡述：① 趨勢與型態 ② 關鍵價區與假設 ③ 主要風險（技術／基本面／籌碼／事件）④ 與使用者情境（持倉／關注／掃描命中）的對應。
+停損、目標與部位相關數字以 JSON 內欄位為準；若與敘述衝突，以 JSON 為準。
+""".strip()
+
+
 # --- Ollama 分析 ---
 def _task_line(modes: FrozenSet[AnalysisMode], from_scan: bool) -> str:
-
     parts: list[str] = []
-
     if modes == frozenset({"watchlist", "portfolio"}):
-
         parts.append("情境：同時在持倉與關注清單。")
-
     elif "portfolio" in modes:
-
         parts.append("情境：現有持倉，以部位管理為主。")
-
     else:
-
         parts.append("情境：關注未持倉，以是否進場為主。")
-
     if from_scan:
-
         parts.append("（來源：市場掃描命中）")
-
     return " ".join(parts)
 
 
-
-
-
 def _header_line(
-
     q: QuantResult,
-
     recommend_rank: Optional[int],
-
-    payload: dict,
-
+    payload: Dict[str, Any],
 ) -> str:
-
     code = q.ticker.split(".")[0]
-
     zh = (q.name_zh or "").strip()
-
     name_disp = zh or q.name
-
     rs = payload.get("reasoning_states") or {}
-
     tp = rs.get("trade_plan") or {}
-
     pat = tp.get("pattern_label_zh") or "—"
-
     sb = tp.get("score_breakdown") or {}
-
     tech_norm = sb.get("technical_normalized_0_100")
-
     if tech_norm is None:
-
         tech_norm = int(round(min(100.0, max(0.0, float(q.score_tech) / 75.0 * 100.0))))
-
     if recommend_rank is not None:
-
         lead = f"📌【今日推薦 #{recommend_rank}】{name_disp} {code}（{name_disp}）"
-
     else:
-
         lead = f"📌【交易計畫】{name_disp} {code}（{name_disp}）"
-
     return (
-
         f"{lead}\n"
-
         f"現價：{q.price:.2f}｜綜合{q.score:.0f}/100（技{q.score_tech:.0f}/75+基{q.score_fund:.0f}/25）｜"
-
         f"技術換算{tech_norm}/100｜型態：{pat}"
-
     )
-
-
-
 
 
 def build_unified_prompt(
-
     q: QuantResult,
-
     modes: FrozenSet[AnalysisMode],
-
     cfg: Config,
-
     *,
-
     from_market_scan: bool = False,
-
     news: Optional[List[NewsItem]] = None,
-
     chip: Optional[ChipData] = None,
-
     portfolio_avg_cost: Optional[float] = None,
-
     portfolio_shares: Optional[float] = None,
-
     fundamental: Optional[FundamentalData] = None,
-
     recommend_rank: Optional[int] = None,
-
+    include_embedded_system: bool = True,
 ) -> str:
-
     mctx = fetch_market_context()
-
     payload = build_decision_payload(
-
         q,
-
         modes,
-
         from_market_scan=from_market_scan,
-
         news=news,
-
         chip=chip,
-
         portfolio_avg_cost=portfolio_avg_cost,
-
         portfolio_shares=portfolio_shares,
-
         market_context=mctx,
-
         fundamental=fundamental,
-
         cfg=cfg,
-
     )
-
     hl = _header_line(q, recommend_rank, payload)
-
     card = _TRADER_PLAN.format(header_line=hl)
-
-
-
     rs = payload.get("reasoning_states") or {}
-
     tail = {k: v for k, v in payload.items() if k != "reasoning_states"}
-
-    parts = [
-
-        _SYSTEM.strip(),
-
-        f"【情境】{_task_line(modes, from_market_scan)}",
-
-        card,
-
-        "【結論型狀態 reasoning_states】（撰寫 ①～⑪ 的主要依據）",
-
-        json.dumps(rs, ensure_ascii=False, indent=2),
-
-        "【補充脈絡】（細節參考；勿整段照抄）",
-
-        json.dumps(tail, ensure_ascii=False, indent=2),
-
-    ]
-
+    parts: List[str] = []
+    if include_embedded_system:
+        parts.append(_SYSTEM_SCAN if from_market_scan else _SYSTEM)
+    parts.extend(
+        [
+            f"【情境】{_task_line(modes, from_market_scan)}",
+            card,
+            "【結論型狀態 reasoning_states】（撰寫 ①～⑪ 的主要依據）",
+            json.dumps(rs, ensure_ascii=False, indent=2),
+            "【補充脈絡】（細節參考；勿整段照抄）",
+            json.dumps(tail, ensure_ascii=False, indent=2),
+        ]
+    )
     return "\n\n".join(parts)
 
 
-
-
-
 def generate_analysis(
-
     cfg: Config,
-
     q: QuantResult,
-
     modes: FrozenSet[AnalysisMode] | None = None,
-
     mode: AnalysisMode | None = None,
-
     *,
-
     from_market_scan: bool = False,
-
     news: Optional[List[NewsItem]] = None,
-
     chip: Optional[ChipData] = None,
-
     portfolio_avg_cost: Optional[float] = None,
-
     portfolio_shares: Optional[float] = None,
-
     fundamental: Optional[FundamentalData] = None,
-
     recommend_rank: Optional[int] = None,
-
 ) -> str:
-
     if modes is not None:
-
         ms = modes
-
     elif mode is not None:
-
         ms = frozenset({mode})
-
     else:
-
         ms = frozenset({"watchlist"})
-
-
-
     cached = load_cached_analysis(cfg, q.ticker, q.price)
-
     if cached:
-
         return cached
-
     prompt = build_unified_prompt(
-
         q,
-
         ms,
-
         cfg,
-
         from_market_scan=from_market_scan,
-
         news=news,
-
         chip=chip,
-
         portfolio_avg_cost=portfolio_avg_cost,
-
         portfolio_shares=portfolio_shares,
-
         fundamental=fundamental,
-
         recommend_rank=recommend_rank,
-
+        include_embedded_system=False,
     )
-
+    system_text = _SYSTEM_SCAN if from_market_scan else _SYSTEM
     client = ollama.Client(host=cfg.ollama_host)
-
     resp = client.generate(
-
         model=cfg.ollama_model,
-
+        system=system_text,
         prompt=prompt,
-
         options={
-
             "temperature": float(cfg.ollama_temperature),
-
             "num_predict": int(cfg.ollama_num_predict),
-
         },
-
     )
-
     text = (resp.get("response") or "").strip()
-
     save_cached_analysis(cfg, q.ticker, q.price, text)
-
     return text
-

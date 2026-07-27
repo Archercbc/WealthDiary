@@ -1,1 +1,1 @@
-"""五層業務邏輯：l1_data → l2_intel → l3_signals → l4_history → l5_runtime。"""
+"""五層業務邏輯：l1_data → l2_intel → signals_stock／scan_stock → l4_history → l5_runtime。"""

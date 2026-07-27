@@ -69,8 +69,10 @@ def _str_list(key: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
 def load_config() -> Config:
     return Config(
         mode=_str("RUN_MODE", "once").lower(),
+        ai_enabled=_bool("AI_ENABLED", False),
+        use_simple_mode=_bool("USE_SIMPLE_MODE", True),
         ollama_host=_str("OLLAMA_HOST", "http://127.0.0.1:11434"),
-        ollama_model=_str("OLLAMA_MODEL", "gemma4:26b"),
+        ollama_model=_str("OLLAMA_MODEL", "gemma3:12b"),
         score_threshold=_float("SCORE_THRESHOLD", 45.0),
         yfinance_period=_str("YFINANCE_PERIOD", "14mo"),
         schedule_hour=_int("SCHEDULE_HOUR", 14),
@@ -94,10 +96,16 @@ def load_config() -> Config:
         # 清單 fallback
         watchlist=_ticker_list("WATCHLIST", ()),
         portfolio=_ticker_list("PORTFOLIO", ()),
-        # 市場掃描
+        # ETF 持股爬蟲
+        etf_fund_codes=_str_list("ETF_FUND_CODES", ("49YTW",)),
+        etf_min_weight_pct=_float("ETF_MIN_WEIGHT_PCT", 0.0),
+        etf_delta_notify=_bool("ETF_DELTA_NOTIFY", True),
+        # 掃描母體模式
+        scan_pool_mode=_str("SCAN_POOL_MODE", "etf_only").lower(),
         market_scan_pool=_ticker_list("MARKET_SCAN", ()),
         scan_top_n=_int("SCAN_TOP_N", 20),
         sector_keywords=_str_list("SECTOR_KEYWORDS", ()),
+        # 兩階段掃描
         stage_a_min_score=_float("STAGE_A_MIN_SCORE", 55.0),
         stage_a_min_vol_ratio=_float("STAGE_A_MIN_VOL_RATIO", 1.2),
         ai_max_per_run=_int("AI_MAX_PER_RUN", 5),
@@ -113,7 +121,7 @@ def load_config() -> Config:
         stage_b_pe_extreme=_float("STAGE_B_PE_EXTREME", 80.0),
         stage_b_pe_extreme_penalty=_float("STAGE_B_PE_EXTREME_PENALTY", 15.0),
         stage_b_eps_negative_penalty=_float("STAGE_B_EPS_NEGATIVE_PENALTY", 25.0),
-        ollama_num_predict=_int("OLLAMA_NUM_PREDICT", 450),
+        ollama_num_predict=_int("OLLAMA_NUM_PREDICT", 800),
         ollama_temperature=_float("OLLAMA_TEMPERATURE", 0.25),
         ai_cache_enabled=_bool("AI_CACHE_ENABLED", True),
         # 功能開關
@@ -124,10 +132,6 @@ def load_config() -> Config:
         sqlite_cache_path=_str("SQLITE_CACHE_PATH", "output/quote_cache.sqlite"),
         sqlite_aux_cache_enabled=_bool("SQLITE_AUX_CACHE_ENABLED", True),
         news_cache_ttl_seconds=_int("NEWS_CACHE_TTL_SECONDS", 21600),
-        scan_history_enabled=_bool("SCAN_HISTORY_ENABLED", True),
-        factor_ic_scoring_enabled=_bool("FACTOR_IC_SCORING_ENABLED", True),
-        factor_ic_weights_path=_str("FACTOR_IC_WEIGHTS_PATH", "output/ic_weights.json"),
         capital_per_trade_pct=_float("CAPITAL_PER_TRADE_PCT", 0.02),
         total_capital=_float("TOTAL_CAPITAL", 0.0),
-        ic_auto_update_enabled=_bool("IC_AUTO_UPDATE_ENABLED", False),
     )

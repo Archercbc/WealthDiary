@@ -7,6 +7,25 @@ from typing import Optional
 from core.pipeline import run_pipeline
 from core.settings import load_config
 
+_EPILOG = """
+流程說明 ───────────────────────────────────────────────────
+【每日標準使用】
+  python main.py --once
+  → 爬取 ETF 持股 → 推播異動 → 技術篩選 → 深度 AI → 持倉/關注快照
+
+【長期排程（平日收盤後自動執行）】
+  python main.py --schedule
+
+【Telegram 指令機器人（常駐背景）】
+  python main.py --bot
+    /etf          查詢 ETF 最新持股清單
+    /etf_delta    查詢今日持股異動
+    /scan         執行掃描並顯示 Top N
+    /analyze 代號  分析單一股票
+    /my_stock 代號 持倉量化快照
+────────────────────────────────────────────────────────────
+"""
+
 
 def _setup_logging(level: str) -> None:
     logging.basicConfig(
@@ -16,70 +35,27 @@ def _setup_logging(level: str) -> None:
 
 
 def main(argv: Optional[list] = None) -> int:
-    parser = argparse.ArgumentParser(description="TrendMaster AI 台股偵測")
+    parser = argparse.ArgumentParser(
+        description="TrendMaster AI 台股偵測（ETF 經理人驅動版）",
+        epilog=_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--once", action="store_true", help="單次執行後結束")
+    group.add_argument(
+        "--once",
+        action="store_true",
+        help="單次跑完整流程（ETF 持股更新 → 掃描 → AI → 快照）",
+    )
     group.add_argument("--schedule", action="store_true", help="進入每日排程（阻塞）")
     group.add_argument(
         "--bot",
         action="store_true",
         help="啟動 Telegram 指令機器人（長輪詢，阻塞）",
     )
-    group.add_argument(
-        "--backfill-returns",
-        action="store_true",
-        help="回填 scan_history 的 T+5／T+20 報酬（需 MySQL），完成後結束",
-    )
-    group.add_argument(
-        "--backfill-signals",
-        action="store_true",
-        help="以歷史 K 線模擬過去 N 日信號寫入 scan_history（source=backfill，需 MySQL）",
-    )
-    group.add_argument(
-        "--run-ic-calibration",
-        action="store_true",
-        help="由 scan_history 計算 Rank IC 並更新 output/ic_weights.json（需已回填報酬）",
-    )
-    parser.add_argument(
-        "--backfill-limit",
-        type=int,
-        default=200,
-        help="與 --backfill-returns 併用：每次最多處理筆數（預設 200）",
-    )
-    parser.add_argument(
-        "--lookback",
-        type=int,
-        default=90,
-        help="與 --backfill-signals 併用：回溯交易日約略天數（預設 90）",
-    )
-    args = parser.parse_args(argv)
 
+    args = parser.parse_args(argv)
     cfg = load_config()
     _setup_logging(cfg.log_level)
-
-    if args.backfill_returns:
-        from layer.l4_history import backfill_pending_returns
-
-        backfill_pending_returns(cfg, limit=max(1, args.backfill_limit))
-        return 0
-
-    if args.backfill_signals:
-        from layer.l4_history import backfill_historical_signals
-        from layer.l3_signals import build_sector_pool
-
-        n = backfill_historical_signals(
-            cfg,
-            build_sector_pool(cfg),
-            lookback_days=max(10, args.lookback),
-        )
-        logging.getLogger(__name__).info("backfill_signals 結束，新寫入 %d 筆", n)
-        return 0
-
-    if args.run_ic_calibration:
-        from layer.l4_history import run_ic_calibration
-
-        run_ic_calibration(cfg, min_samples=200)
-        return 0
 
     mode = cfg.mode
     if args.once:
@@ -89,7 +65,6 @@ def main(argv: Optional[list] = None) -> int:
 
     if args.bot:
         from integration.notify import run_bot_polling
-
         run_bot_polling(cfg)
         return 0
 

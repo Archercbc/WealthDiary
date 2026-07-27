@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import logging
+import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -42,16 +44,26 @@ def _safe_int(s: str) -> Optional[float]:
 def _fetch_t86(trade_date: str) -> dict:
     if trade_date in _cache:
         return _cache[trade_date]
-    url = _T86_URL.format(date=trade_date)
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        _cache[trade_date] = data
-        return data
-    except Exception as e:
-        logger.warning("TWSE T86 擷取失敗（%s）：%s", trade_date, e)
-        return {}
+    last_url = _T86_URL.format(date=trade_date)
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    for _ in range(8):
+        try:
+            req = urllib.request.Request(last_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            _cache[trade_date] = data
+            return data
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                last_url = urllib.parse.urljoin(last_url, e.headers["Location"])
+                continue
+            logger.warning("TWSE T86 擷取失敗（%s）：%s", trade_date, e)
+            return {}
+        except Exception as e:
+            logger.warning("TWSE T86 擷取失敗（%s）：%s", trade_date, e)
+            return {}
+    logger.warning("TWSE T86 重導向過多（%s）", trade_date)
+    return {}
 
 
 def _parse_anchor_date(trade_date: Optional[str]) -> date:
@@ -158,8 +170,6 @@ import json
 from dataclasses import dataclass
 from typing import Dict, Optional
 
-import yfinance as yf
-
 from config import Config
 from layer.l1_data import save_fundamental_dict, try_load_fundamental_dict
 
@@ -196,7 +206,7 @@ class FundamentalData:
     analyst_target: Optional[float]   # 分析師平均目標價
     analyst_rating: Optional[str]     # buy / hold / sell
     # 來源標記
-    pe_source: str                    # "twse" 或 "yahoo"
+    pe_source: str                    # "twse" / "etf" / "none" 等
 
 
 def _safe_float(val, default=None) -> Optional[float]:
@@ -283,7 +293,7 @@ def fetch_fundamental(
     twse_row: Optional[dict] = None,
 ) -> Optional[FundamentalData]:
     """
-    主要入口：yfinance info + TWSE 本益比／淨值比（OpenAPI 優先於 Yahoo）。
+    主要入口：TWSE OpenAPI 本益比／淨值比／殖利率（BWIBBU_ALL）。
     twse_row：若已由 fetch_bwibbu_all_index 帶入該檔列，可避免重複 HTTP。
     ETF 不適用 PE/EPS/ROE 等個股指標，僅擷取殖利率等，避免誤判。
     """
@@ -295,18 +305,12 @@ def fetch_fundamental(
             logger.debug("基本面快取結構不符，重新擷取：%s", ticker)
 
     if is_tw_etf(ticker):
-        info: dict = {}
-        try:
-            info = yf.Ticker(ticker).info or {}
-        except Exception as e:
-            logger.warning("yfinance info 失敗（%s）：%s", ticker, e)
         if twse_row is not None and twse_row:
             twse = dict(twse_row)
         else:
             twse = _fetch_twse_full(ticker)
         twse_yield = _safe_float(twse.get("DividendYield"))
-        div_yield_raw = _safe_float(info.get("dividendYield"))
-        div_yield = (twse_yield / 100) if twse_yield else div_yield_raw
+        div_yield = (twse_yield / 100) if twse_yield else None
         fd = FundamentalData(
             ticker=ticker,
             pe_trailing=None,
@@ -329,12 +333,6 @@ def fetch_fundamental(
         save_fundamental_dict(cfg, ticker, dataclasses.asdict(fd))
         return fd
 
-    try:
-        info = yf.Ticker(ticker).info
-    except Exception as e:
-        logger.warning("yfinance info 失敗（%s）：%s", ticker, e)
-        info = {}
-
     if twse_row is not None and twse_row:
         twse = dict(twse_row)
     else:
@@ -343,29 +341,27 @@ def fetch_fundamental(
     twse_pb = _safe_float(twse.get("PBratio"))
     twse_yield = _safe_float(twse.get("DividendYield"))
 
-    pe_trailing = twse_pe if twse_pe else _safe_float(info.get("trailingPE"))
-    pe_source = "twse" if twse_pe else "yahoo"
-
-    div_yield_raw = _safe_float(info.get("dividendYield"))
-    div_yield = (twse_yield / 100) if twse_yield else div_yield_raw
+    pe_trailing = twse_pe
+    pe_source = "twse" if twse_pe else "none"
+    div_yield = (twse_yield / 100) if twse_yield else None
 
     fd = FundamentalData(
         ticker=ticker,
         pe_trailing=pe_trailing,
-        pe_forward=_safe_float(info.get("forwardPE")),
-        pb_ratio=twse_pb if twse_pb else _safe_float(info.get("priceToBook")),
-        eps_trailing=_safe_float(info.get("trailingEps")),
-        eps_forward=_safe_float(info.get("forwardEps")),
-        eps_growth_yoy=_safe_float(info.get("earningsGrowth")),
-        revenue_growth_yoy=_safe_float(info.get("revenueGrowth")),
-        roe=_safe_float(info.get("returnOnEquity")),
-        gross_margin=_safe_float(info.get("grossMargins")),
-        operating_margin=_safe_float(info.get("operatingMargins")),
+        pe_forward=None,
+        pb_ratio=twse_pb,
+        eps_trailing=None,
+        eps_forward=None,
+        eps_growth_yoy=None,
+        revenue_growth_yoy=None,
+        roe=None,
+        gross_margin=None,
+        operating_margin=None,
         dividend_yield=div_yield,
-        debt_to_equity=_safe_float(info.get("debtToEquity")),
-        current_ratio=_safe_float(info.get("currentRatio")),
-        analyst_target=_safe_float(info.get("targetMeanPrice")),
-        analyst_rating=info.get("recommendationKey") or None,
+        debt_to_equity=None,
+        current_ratio=None,
+        analyst_target=None,
+        analyst_rating=None,
         pe_source=pe_source,
     )
     save_fundamental_dict(cfg, ticker, dataclasses.asdict(fd))
@@ -380,8 +376,6 @@ import urllib.request
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional
-
-import yfinance as yf
 
 from layer.l1_data import save_news_items, try_load_news_items
 
@@ -403,38 +397,7 @@ class NewsItem:
     title: str
     publisher: str
     link: str
-    source: str  # "yfinance" | "gnews" | "mops"
-
-
-def _yf_news(ticker: str, max_items: int) -> List[NewsItem]:
-    try:
-        tk = yf.Ticker(ticker)
-        raw = tk.news or []
-        items: List[NewsItem] = []
-        for n in raw[:max_items]:
-            # yfinance 新舊版格式容錯
-            content = n.get("content", {})
-            title = (
-                content.get("title")
-                or n.get("title")
-                or ""
-            )
-            publisher = (
-                content.get("provider", {}).get("displayName")
-                or n.get("publisher")
-                or ""
-            )
-            link = (
-                content.get("canonicalUrl", {}).get("url")
-                or n.get("link")
-                or ""
-            )
-            if title:
-                items.append(NewsItem(title=title, publisher=publisher, link=link, source="yfinance"))
-        return items
-    except Exception as e:
-        logger.debug("yfinance 新聞擷取失敗（%s）：%s", ticker, e)
-        return []
+    source: str  # "gnews" | "mops"
 
 
 def _gnews_rss(query: str, max_items: int) -> List[NewsItem]:
@@ -503,11 +466,8 @@ def fetch_news(
                 return out[:max_items]
 
     code = ticker.split(".")[0]
-    items = _yf_news(ticker, max_items)
-
-    if len(items) < 3:
-        query = company_name or code
-        items += _gnews_rss(query, max_items - len(items))
+    query = company_name or code
+    items = _gnews_rss(query, max_items)
 
     result = items[:max_items]
     if cfg is not None:
@@ -540,30 +500,38 @@ def format_news_for_prompt(news: List[NewsItem]) -> str:
 import logging
 from typing import Any, Dict, Optional
 
+from layer.l1_data import fetch_tw_daily_ohlcv_for_months, normalize_tw_stock_code
+
 logger = logging.getLogger(__name__)
 
 _CTX_CACHE: Dict[str, Any] | None = None
 
 
 def _mini_trend(sym: str) -> Dict[str, Any]:
-    try:
-        import yfinance as yf
-
-        h = yf.Ticker(sym).history(period="6d")
-        if h is None or h.empty or len(h) < 2:
-            return {"available": False, "symbol": sym}
-        last = float(h["Close"].iloc[-1])
-        prev = float(h["Close"].iloc[-2])
-        chg = round((last - prev) / prev * 100, 2) if prev else None
+    """台股 .TW/.TWO 用證交所／櫃買日線；非台股代號不再經 Yahoo。"""
+    if not (sym.endswith(".TW") or sym.endswith(".TWO")):
         return {
-            "available": True,
+            "available": False,
             "symbol": sym,
-            "last_close": round(last, 2),
-            "daily_change_pct": chg,
+            "reason": "non_tw_symbol",
         }
+    code = normalize_tw_stock_code(sym)
+    try:
+        h = fetch_tw_daily_ohlcv_for_months(sym, code, 3)
     except Exception as e:
         logger.debug("%s 擷取失敗：%s", sym, e)
         return {"available": False, "symbol": sym, "reason": str(e)}
+    if h is None or h.empty or len(h) < 2:
+        return {"available": False, "symbol": sym}
+    last = float(h["Close"].iloc[-1])
+    prev = float(h["Close"].iloc[-2])
+    chg = round((last - prev) / prev * 100, 2) if prev else None
+    return {
+        "available": True,
+        "symbol": sym,
+        "last_close": round(last, 2),
+        "daily_change_pct": chg,
+    }
 
 
 def fetch_market_context() -> Dict[str, Any]:
@@ -573,10 +541,7 @@ def fetch_market_context() -> Dict[str, Any]:
         return _CTX_CACHE
 
     try:
-        import yfinance as yf
-
-        t = yf.Ticker("0050.TW")
-        h = t.history(period="10d")
+        h = fetch_tw_daily_ohlcv_for_months("0050.TW", "0050", 3)
         if h is None or h.empty or len(h) < 2:
             base: Dict[str, Any] = {"available": False, "reason": "no_tw_history"}
         else:
@@ -599,10 +564,19 @@ def fetch_market_context() -> Dict[str, Any]:
                 },
             }
 
-        base["us_semiconductor_etf"] = _mini_trend("SOXX")
-        base["nasdaq_composite"] = _mini_trend("^IXIC")
+        base["us_semiconductor_etf"] = {
+            "available": False,
+            "symbol": "SOXX",
+            "reason": "disabled_without_yahoo",
+        }
+        base["nasdaq_composite"] = {
+            "available": False,
+            "symbol": "^IXIC",
+            "reason": "disabled_without_yahoo",
+        }
         base["note"] = (
-            "0050=台股大盤代理；SOXX=美國半導體 ETF；^IXIC=那斯達克綜合。"
+            "0050=台股大盤代理（證交所日線）。"
+            "美股／那斯達克指標已停用（原資料源已移除）。"
             "僅供相對強弱推理，非投資建議。"
         )
         _CTX_CACHE = base
