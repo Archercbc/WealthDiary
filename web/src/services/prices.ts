@@ -22,7 +22,12 @@ export type PriceStatus = {
 };
 
 type TwseRow = { Code?: string; ClosingPrice?: string; Date?: string };
-type TpexRow = { SecuritiesCompanyCode?: string; ClosePrice?: string; Date?: string };
+type TpexRow = {
+  SecuritiesCompanyCode?: string;
+  Close?: string;
+  ClosePrice?: string;
+  Date?: string;
+};
 
 function parsePrice(raw: string | undefined | null): number | null {
   if (!raw) return null;
@@ -102,7 +107,7 @@ async function fetchTpexMap(): Promise<{ prices: Map<string, number>; tradeDate:
 
   for (const row of rows) {
     const code = row.SecuritiesCompanyCode?.trim();
-    const price = parsePrice(row.ClosePrice);
+    const price = parsePrice(row.Close ?? row.ClosePrice);
     if (!code || price == null) continue;
     prices.set(code, price);
     if (!tradeDate) tradeDate = parseTwseDate(row.Date);
