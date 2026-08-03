@@ -1,0 +1,183 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AccountDetailModal } from "@/components/dashboard/AccountDetailModal";
+import { Modal } from "@/components/ui/Modal";
+import { formatTwd } from "@/lib/money";
+
+const COLORS = ["#0f766e", "#4f46e5", "#b7791f", "#64748b", "#0ea5e9"];
+
+type Account = {
+  id: string;
+  name: string;
+  institution: string | null;
+  account_type: string;
+  cash_balance: number;
+};
+
+type Props = {
+  accounts: Account[];
+  totalCash: number;
+};
+
+export function CashAccountCards({ accounts, totalCash }: Props) {
+  const router = useRouter();
+  const [selected, setSelected] = useState<Account | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const sorted = [...accounts].sort((a, b) => b.cash_balance - a.cash_balance);
+  const positive = sorted.filter((a) => a.cash_balance > 0);
+  const posBase = positive.reduce((s, a) => s + a.cash_balance, 0) || 1;
+
+  let cursor = 0;
+  const stops = positive.map((a, i) => {
+    const start = cursor;
+    cursor += (a.cash_balance / posBase) * 100;
+    return { ...a, start, end: cursor, color: COLORS[i % COLORS.length] };
+  });
+
+  async function submitAccount(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    try {
+      const res = await fetch("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({
+          name: fd.get("name"),
+          institution: fd.get("institution") || undefined,
+          account_type: fd.get("account_type"),
+          initial_cash: fd.get("initial_cash") || 0,
+          note: fd.get("note") || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "新增失敗");
+      setAddOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "新增失敗");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">帳戶餘額</h2>
+              <div className="panel-note">點擊查看資金流與交易</div>
+            </div>
+            <button type="button" className="btn min-h-9 px-3 text-sm" onClick={() => { setError(null); setAddOpen(true); }}>
+              新增帳戶
+            </button>
+          </div>
+          <div className="grid gap-2.5 p-3 sm:grid-cols-2">
+            {sorted.map((a, i) => {
+              const pct = posBase > 0 && a.cash_balance > 0 ? (a.cash_balance / posBase) * 100 : 0;
+              const color = COLORS[i % COLORS.length];
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setSelected(a)}
+                  className="group rounded-xl border bg-white p-4 text-left transition hover:shadow-lg"
+                  style={{ borderColor: "var(--line)" }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-extrabold">{a.name}</div>
+                      <div className="text-xs text-slate-500">{a.institution ?? "—"} · {a.account_type}</div>
+                    </div>
+                    <i className="mt-1 h-3 w-3 shrink-0 rounded" style={{ background: a.cash_balance > 0 ? color : "#cbd5e1" }} />
+                  </div>
+                  <div className={`mt-2 text-lg font-extrabold tabular-nums ${a.cash_balance < 0 ? "negative" : ""}`}>
+                    {formatTwd(a.cash_balance)}
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-1.5 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: a.cash_balance > 0 ? color : "#cbd5e1" }} />
+                  </div>
+                  <div className="mt-1 text-xs text-slate-500">{pct.toFixed(1)}%</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">資金分布</h2>
+              <div className="panel-note">僅正餘額</div>
+            </div>
+          </div>
+          <div className="p-4">
+            <div
+              className="mx-auto h-[140px] w-[140px] rounded-full"
+              style={{
+                background:
+                  stops.length > 0
+                    ? `conic-gradient(${stops.map((s) => `${s.color} ${s.start}% ${s.end}%`).join(", ")})`
+                    : "#e2e8f0",
+              }}
+            >
+              <div className="relative m-8 flex h-[76px] w-[76px] flex-col items-center justify-center rounded-full border border-slate-200 bg-white text-center">
+                <span className="text-[11px] text-slate-500">總現金</span>
+                <strong className={`text-xs tabular-nums ${totalCash < 0 ? "negative" : ""}`}>{formatTwd(totalCash)}</strong>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-2 text-sm">
+              {stops.map((a) => (
+                <div key={a.id} className="flex justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <i className="inline-block h-2.5 w-2.5 rounded" style={{ background: a.color }} />
+                    <span className="truncate">{a.name}</span>
+                  </span>
+                  <strong className="tabular-nums">
+                    {formatTwd(a.cash_balance)} · {((a.cash_balance / posBase) * 100).toFixed(1)}%
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <AccountDetailModal account={selected} onClose={() => setSelected(null)} />
+
+      <Modal open={addOpen} title="新增帳戶" onClose={() => setAddOpen(false)}>
+        <form onSubmit={submitAccount} className="grid gap-3">
+          <label className="grid gap-1 text-sm">
+            <span className="font-bold text-slate-600">帳戶名稱</span>
+            <input name="name" required className="rounded-lg border px-3 py-2" />
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="font-bold text-slate-600">金融機構</span>
+            <input name="institution" className="rounded-lg border px-3 py-2" />
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="font-bold text-slate-600">帳戶類別</span>
+            <input name="account_type" required placeholder="股票交割戶 / 薪水戶 / ..." className="rounded-lg border px-3 py-2" />
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="font-bold text-slate-600">期初現金</span>
+            <input name="initial_cash" type="number" step="1" defaultValue={0} className="rounded-lg border px-3 py-2" />
+          </label>
+          <input name="note" placeholder="備註（選填）" className="rounded-lg border px-3 py-2" />
+          {error ? <p className="text-sm text-red-700">{error}</p> : null}
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "儲存中..." : "儲存帳戶"}
+          </button>
+        </form>
+      </Modal>
+    </>
+  );
+}
