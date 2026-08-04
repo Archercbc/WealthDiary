@@ -9,10 +9,13 @@
     "lint": "next lint",
     "db:init": "node scripts/init-db.mjs",
     "db:seed": "node scripts/init-db.mjs",
-    "db:patch-cash": "node scripts/patch-cash.mjs"
+    "db:patch-cash": "node scripts/patch-cash.mjs",
+    "db:init-ohlc": "node scripts/init-ohlc.mjs",
+    "db:sync-monthly": "node scripts/sync-monthly.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "lightweight-charts": "^5.2.0",
     "next": "^15.1.0",
     "next-auth": "^4.24.15",
     "postgres": "^3.4.5",

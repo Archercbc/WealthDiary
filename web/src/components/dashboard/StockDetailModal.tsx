@@ -1,64 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { formatTwd, formatNumber } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
 import type { Holding, PricePoint } from "@/services/holdings";
 import {
-  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
-} from "recharts";
+  StockCandleChart,
+  type CandleRow,
+  type MarkerRow,
+  type StockCandleChartHandle,
+} from "@/components/dashboard/StockCandleChart";
 
 type Props = {
   holdings: Holding[];
-  priceHistory: Record<string, PricePoint[]>;
+  /** 舊 sparkline 資料，詳情改用日 K，此 prop 僅保留相容 */
+  priceHistory?: Record<string, PricePoint[]>;
   selectedId: string | null;
   onClose: () => void;
 };
-
-function DetailTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload: { date: string; price: number } }> }) {
-  if (!active || !payload?.length) return null;
-  const d = payload[0].payload;
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs shadow-lg">
-      <div className="text-slate-500">{d.date}</div>
-      <div className="font-bold tabular-nums">{formatNumber(d.price, 2)}</div>
-    </div>
-  );
-}
-
-function PriceChart({ points, color }: { points: PricePoint[]; color: string }) {
-  if (points.length < 2) return null;
-  const data = points.map((p) => ({ date: p.date.slice(5), price: p.price }));
-
-  return (
-    <div className="h-32 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
-          <defs>
-            <linearGradient id="detailGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.15} />
-              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-          <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-          <YAxis domain={["dataMin", "dataMax"]} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={40} />
-          <Tooltip content={<DetailTooltip />} cursor={{ stroke: "#94a3b8", strokeDasharray: "3 3" }} />
-          <Area
-            type="monotone"
-            dataKey="price"
-            stroke={color}
-            strokeWidth={2}
-            fill="url(#detailGrad)"
-            dot={{ r: 2.5, fill: color, strokeWidth: 0 }}
-            activeDot={{ r: 4, fill: color, strokeWidth: 2, stroke: "#fff" }}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
 
 type TradeForDetail = {
   id: string;
@@ -71,24 +30,75 @@ type TradeForDetail = {
   account_name: string;
 };
 
-export function StockDetailModal({ holdings, priceHistory, selectedId, onClose }: Props) {
+export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
   const [trades, setTrades] = useState<TradeForDetail[]>([]);
+  const [candles, setCandles] = useState<CandleRow[]>([]);
+  const [markers, setMarkers] = useState<MarkerRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [focusDate, setFocusDate] = useState<string | null>(null);
+  const chartRef = useRef<StockCandleChartHandle>(null);
+
   const h = holdings.find((x) => x.security_id === selectedId);
 
+  // 載入交易 + K 線
   useEffect(() => {
     if (!selectedId) return;
     setLoading(true);
+    setChartLoading(true);
+    setChartError(null);
+    setFocusDate(null);
+    setCandles([]);
+    setMarkers([]);
+
     fetch(`/api/securities/${selectedId}/trades`)
       .then((r) => r.json())
       .then((d) => setTrades(d.trades ?? []))
       .catch(() => setTrades([]))
       .finally(() => setLoading(false));
+
+    fetch(`/api/securities/${selectedId}/ohlc?limit=120`)
+      .then((r) => r.json())
+      .then((d) => {
+        setCandles(d.candles ?? []);
+        setMarkers(d.markers ?? []);
+      })
+      .catch(() => setChartError("無法載入日 K"))
+      .finally(() => setChartLoading(false));
   }, [selectedId]);
 
+  async function handleBackfill() {
+    if (!selectedId) return;
+    setBackfilling(true);
+    setChartError(null);
+    try {
+      const res = await fetch(`/api/securities/${selectedId}/ohlc`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ months: 6 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "回填失敗");
+
+      // 重新讀取圖表資料
+      const ohlc = await fetch(`/api/securities/${selectedId}/ohlc?limit=120`).then((r) => r.json());
+      setCandles(ohlc.candles ?? []);
+      setMarkers(ohlc.markers ?? []);
+    } catch (e) {
+      setChartError(e instanceof Error ? e.message : "回填失敗");
+    } finally {
+      setBackfilling(false);
+    }
+  }
+
+  function handleTradeClick(tradeDate: string) {
+    setFocusDate(tradeDate);
+    chartRef.current?.focusDate(tradeDate);
+  }
+
   if (!h) return null;
-  const pts = priceHistory[h.security_id] ?? [];
-  const color = h.unrealized_pnl >= 0 ? "#b42318" : "#15803d";
 
   return (
     <Modal open={!!selectedId} title={`${h.symbol} ${h.name ?? ""}`} onClose={onClose}>
@@ -127,42 +137,81 @@ export function StockDetailModal({ holdings, priceHistory, selectedId, onClose }
           </div>
         </div>
 
-        {/* 價格走勢 */}
-        {pts.length >= 2 ? (
-          <div>
-            <div className="mb-1 text-xs font-bold text-slate-500">歷史價格</div>
-            <PriceChart points={pts} color={color} />
-          </div>
-        ) : (
-          <div className="flex items-center justify-center rounded-lg bg-slate-50 py-6 text-xs text-slate-400">
-            等待更多價格資料 — 按「更新股價」累積即可顯示走勢圖
-          </div>
-        )}
-
-        {/* 交易紀錄 */}
+        {/* 日 K 圖 */}
         <div>
-          <div className="mb-1 text-xs font-bold text-slate-500">交易紀錄</div>
+          <div className="mb-1 flex items-center justify-between">
+            <div className="text-xs font-bold text-slate-500">日 K · MA5 / MA20 / MA60</div>
+            <button
+              type="button"
+              className="btn min-h-8 px-2.5 text-xs"
+              onClick={handleBackfill}
+              disabled={backfilling}
+            >
+              {backfilling ? "抓取中..." : candles.length === 0 ? "載入日 K" : "更新日 K"}
+            </button>
+          </div>
+          {chartLoading ? (
+            <div className="flex h-[280px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">
+              載入圖表中...
+            </div>
+          ) : candles.length > 0 ? (
+            <StockCandleChart
+              ref={chartRef}
+              candles={candles}
+              markers={markers}
+              focusDate={focusDate}
+            />
+          ) : (
+            <div className="flex h-[160px] flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-xs text-slate-400">
+              <span>{chartError ?? "尚無日 K 資料"}</span>
+              <span>點「載入日 K」從 TWSE / TPEx 抓近 6 個月</span>
+            </div>
+          )}
+          {chartError && candles.length > 0 ? (
+            <p className="mt-1 text-xs text-amber-700">{chartError}</p>
+          ) : null}
+        </div>
+
+        {/* 交易紀錄 — 點擊跳到圖上該日 */}
+        <div>
+          <div className="mb-1 text-xs font-bold text-slate-500">
+            交易紀錄
+            {candles.length > 0 ? <span className="ml-1 font-normal text-slate-400">· 點擊可跳到該日</span> : null}
+          </div>
           {loading ? (
             <p className="text-xs text-slate-400">載入中...</p>
           ) : trades.length === 0 ? (
             <p className="text-xs text-slate-400">無交易紀錄</p>
           ) : (
             <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
-              {trades.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <div>
-                    <div className="font-semibold">
-                      {t.side === "buy" ? "買入" : "賣出"} {formatNumber(t.quantity, 0)} 股 @ {formatNumber(t.price, 2)}
+              {trades.map((t) => {
+                const active = focusDate === t.trade_date;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleTradeClick(t.trade_date)}
+                    className={`flex w-full items-center justify-between gap-2 py-2 text-left text-sm transition hover:bg-slate-50 ${
+                      active ? "bg-teal-50" : ""
+                    }`}
+                  >
+                    <div>
+                      <div className="font-semibold">
+                        <span className={t.side === "buy" ? "positive" : "negative"}>
+                          {t.side === "buy" ? "買入" : "賣出"}
+                        </span>{" "}
+                        {formatNumber(t.quantity, 0)} 股 @ {formatNumber(t.price, 2)}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {t.trade_date} · {t.account_name} {t.reason ? `· ${t.reason}` : ""}
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-500">
-                      {t.trade_date} · {t.account_name} {t.reason ? `· ${t.reason}` : ""}
+                    <div className={`tabular-nums ${Number(t.cash_impact) >= 0 ? "positive" : "negative"}`}>
+                      {formatTwd(t.cash_impact)}
                     </div>
-                  </div>
-                  <div className={`tabular-nums ${Number(t.cash_impact) >= 0 ? "positive" : "negative"}`}>
-                    {formatTwd(t.cash_impact)}
-                  </div>
-                </div>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

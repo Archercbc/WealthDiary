@@ -11,6 +11,8 @@ export type PriceUpdateResult = {
   failures: { symbol: string; reason: string }[];
   price_date: string | null;
   updated_at: string;
+  /** 同步寫入 security_ohlc 的當日 K 棒筆數 */
+  ohlc_upserted: number;
 };
 
 export type PriceStatus = {
@@ -21,12 +23,28 @@ export type PriceStatus = {
   source_label: string | null;
 };
 
-type TwseRow = { Code?: string; ClosingPrice?: string; Date?: string };
+type TwseRow = {
+  Code?: string;
+  Date?: string;
+  OpeningPrice?: string;
+  HighestPrice?: string;
+  LowestPrice?: string;
+  ClosingPrice?: string;
+  TradeVolume?: string;
+};
 type TpexRow = {
   SecuritiesCompanyCode?: string;
   Close?: string;
   ClosePrice?: string;
   Date?: string;
+};
+
+type DayOhlc = {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number | null;
 };
 
 function parsePrice(raw: string | undefined | null): number | null {
@@ -73,23 +91,36 @@ async function fetchWithRetry(url: string, retries = 2): Promise<Response> {
   throw lastErr ?? new Error("fetch failed");
 }
 
-async function fetchTwseMap(): Promise<{ prices: Map<string, number>; tradeDate: string | null }> {
+async function fetchTwseMap(): Promise<{
+  prices: Map<string, number>;
+  ohlc: Map<string, DayOhlc>;
+  tradeDate: string | null;
+}> {
   const res = await fetchWithRetry(TWSE_DAY_ALL);
   if (!res.ok) throw new Error(`TWSE API 回應 ${res.status}`);
 
   const rows = (await res.json()) as TwseRow[];
   const prices = new Map<string, number>();
+  const ohlc = new Map<string, DayOhlc>();
   let tradeDate: string | null = null;
 
   for (const row of rows) {
     const code = row.Code?.trim();
-    const price = parsePrice(row.ClosingPrice);
-    if (!code || price == null) continue;
-    prices.set(code, price);
+    const close = parsePrice(row.ClosingPrice);
+    if (!code || close == null) continue;
+    prices.set(code, close);
     if (!tradeDate) tradeDate = parseTwseDate(row.Date);
+
+    const open = parsePrice(row.OpeningPrice);
+    const high = parsePrice(row.HighestPrice);
+    const low = parsePrice(row.LowestPrice);
+    if (open != null && high != null && low != null) {
+      const vol = parsePrice(row.TradeVolume);
+      ohlc.set(code, { open, high, low, close, volume: vol });
+    }
   }
 
-  return { prices, tradeDate };
+  return { prices, ohlc, tradeDate };
 }
 
 async function fetchTpexMap(): Promise<{ prices: Map<string, number>; tradeDate: string | null }> {
@@ -124,7 +155,11 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
   `;
 
   // 任一來源失敗不阻斷整個更新流程
-  let twse: { prices: Map<string, number>; tradeDate: string | null } = { prices: new Map(), tradeDate: null };
+  let twse: {
+    prices: Map<string, number>;
+    ohlc: Map<string, DayOhlc>;
+    tradeDate: string | null;
+  } = { prices: new Map(), ohlc: new Map(), tradeDate: null };
   let tpex: { prices: Map<string, number>; tradeDate: string | null } = { prices: new Map(), tradeDate: null };
   const sourceErrors: string[] = [];
 
@@ -145,6 +180,7 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
   let updated = 0;
   let failed = 0;
   let skipped = 0;
+  let ohlcUpserted = 0;
   const failures: { symbol: string; reason: string }[] = [];
 
   for (const sec of securities) {
@@ -175,9 +211,30 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
 
     if (result.length > 0) updated += 1;
     else skipped += 1;
+
+    // 上市股：同一筆 STOCK_DAY_ALL 已含開高低收，一併寫入日 K 表
+    const day = twse.ohlc.get(sec.symbol);
+    if (day) {
+      await sql`
+        insert into security_ohlc (security_id, trade_date, open, high, low, close, volume, source)
+        values (${sec.id}, ${priceDate}, ${day.open}, ${day.high}, ${day.low}, ${day.close}, ${day.volume}, 'twse')
+        on conflict (security_id, trade_date) do update set
+          open = excluded.open, high = excluded.high, low = excluded.low,
+          close = excluded.close, volume = excluded.volume, source = excluded.source
+      `;
+      ohlcUpserted += 1;
+    }
   }
 
-  return { updated, failed, skipped, failures, price_date: priceDate, updated_at: now };
+  return {
+    updated,
+    failed,
+    skipped,
+    failures,
+    price_date: priceDate,
+    updated_at: now,
+    ohlc_upserted: ohlcUpserted,
+  };
 }
 
 export async function getPriceStatus(): Promise<PriceStatus> {
