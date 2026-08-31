@@ -191,7 +191,8 @@ export function DashboardToolbar({
           <div className="grid grid-cols-2 gap-3">
             <label className="grid gap-1 text-sm">
               <span className="font-bold text-slate-600">股數</span>
-              <input name="quantity" type="number" step="1" min="0.0001" required className="rounded-lg border px-3 py-2" />
+              {/* min 必須是 step 的整數倍，否則 7 會被判定無效（最接近變成 6.0001 / 7.0001） */}
+              <input name="quantity" type="number" step="1" min="1" required className="rounded-lg border px-3 py-2" />
             </label>
             <label className="grid gap-1 text-sm">
               <span className="font-bold text-slate-600">單價</span>
