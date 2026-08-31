@@ -1,6 +1,7 @@
 import { getDashboardSummary } from "@/services/dashboard";
 import { listAccounts } from "@/services/accounts";
 import { listSecurities } from "@/services/securities";
+import { listClosedPositions } from "@/services/holdings";
 import { DashboardToolbar } from "@/components/dashboard/DashboardToolbar";
 import { DashboardCharts } from "@/components/dashboard/DashboardCharts";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
@@ -27,18 +28,7 @@ function buildInsight(s: DashSummary) {
         : `較 ${prev.month} 下降 ${formatTwd(Math.abs(delta))}`;
   }
 
-  const winner = [...s.holdings].sort((a, b) => b.unrealized_pnl - a.unrealized_pnl)[0];
-  const loser = [...s.holdings].sort((a, b) => a.unrealized_pnl - b.unrealized_pnl)[0];
-
-  return {
-    trendLabel,
-    trendUp,
-    topCash: s.top_cash_account,
-    winner,
-    loser,
-    alertCount: s.alerts.length,
-    priceOk: s.price_status.priced_count === s.price_status.total_count && s.price_status.total_count > 0,
-  };
+  return { trendLabel, trendUp };
 }
 
 function ErrorBanner({ message }: { message: string }) {
@@ -79,6 +69,13 @@ export default async function DashboardPage() {
     /* 同上 */
   }
 
+  let closedPositions: Awaited<ReturnType<typeof listClosedPositions>> = [];
+  try {
+    closedPositions = await listClosedPositions();
+  } catch {
+    /* 已結清持股讀取失敗時視為 0 檔 */
+  }
+
   // 全部失敗時仍顯示有用資訊
   if (!summary) {
     return (
@@ -92,13 +89,17 @@ export default async function DashboardPage() {
   const s = summary;
   const insight = buildInsight(s);
 
+  const totalCost = s.holdings.reduce((sum, h) => sum + h.total_cost, 0);
+  const unrealizedRate = totalCost > 0 ? s.unrealized_pnl / totalCost : 0;
+  const realizedPnl = closedPositions.reduce((sum, c) => sum + c.realized_pnl, 0);
+  const totalReturn = s.unrealized_pnl + realizedPnl;
+
   return (
     <div className="space-y-5">
       <DashboardToolbar
         totalAssets={s.total_assets}
         cashRatio={s.cash_ratio}
         equityRatio={s.equity_ratio}
-        unrealizedPnl={s.unrealized_pnl}
         trendLabel={insight.trendLabel}
         trendUp={insight.trendUp}
         priceStatus={s.price_status}
@@ -106,50 +107,39 @@ export default async function DashboardPage() {
         securities={securitiesOpts}
       />
 
-      {/* 決策摘要卡片 */}
-      <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 績效摘要：賺／虧最多與帳戶資訊已有專屬面板，這裡只放不重複的損益數字 */}
+      <section className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-xl border bg-white px-4 py-3" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xs font-bold text-slate-500">最大現金帳戶</div>
-          <div className="mt-1 truncate font-extrabold">{insight.topCash?.name ?? "—"}</div>
-          <div className="mt-0.5 text-sm tabular-nums text-slate-500">
-            {insight.topCash ? formatTwd(insight.topCash.cash_balance) : "—"}
+          <div className="text-xs font-bold text-slate-500">未實現損益</div>
+          <div className={`mt-1 text-xl font-extrabold tabular-nums ${s.unrealized_pnl >= 0 ? "positive" : "negative"}`}>
+            {formatTwd(s.unrealized_pnl)}
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500">
+            持股 {s.holdings_count} 檔 · {unrealizedRate >= 0 ? "+" : ""}
+            {(unrealizedRate * 100).toFixed(1)}%
           </div>
         </div>
+
+        <Link
+          href="/activity?tab=closed"
+          className="rounded-xl border bg-white px-4 py-3 transition hover:shadow-md"
+          style={{ borderColor: "var(--line)" }}
+        >
+          <div className="text-xs font-bold text-slate-500">已實現損益</div>
+          <div className={`mt-1 text-xl font-extrabold tabular-nums ${realizedPnl >= 0 ? "positive" : "negative"}`}>
+            {formatTwd(realizedPnl)}
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500">
+            已出清 {closedPositions.length} 檔 · 看買賣時間
+          </div>
+        </Link>
+
         <div className="rounded-xl border bg-white px-4 py-3" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xs font-bold text-slate-500">賺最多</div>
-          <div className="mt-1 font-extrabold">
-            {insight.winner ? `${insight.winner.symbol} ${insight.winner.name ?? ""}` : "—"}
+          <div className="text-xs font-bold text-slate-500">總報酬</div>
+          <div className={`mt-1 text-xl font-extrabold tabular-nums ${totalReturn >= 0 ? "positive" : "negative"}`}>
+            {formatTwd(totalReturn)}
           </div>
-          <div className={`mt-0.5 text-sm tabular-nums ${(insight.winner?.unrealized_pnl ?? 0) >= 0 ? "positive" : "negative"}`}>
-            {insight.winner ? formatTwd(insight.winner.unrealized_pnl) : "—"}
-          </div>
-        </div>
-        <div className="rounded-xl border bg-white px-4 py-3" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xs font-bold text-slate-500">虧最多</div>
-          <div className="mt-1 font-extrabold">
-            {insight.loser ? `${insight.loser.symbol} ${insight.loser.name ?? ""}` : "—"}
-          </div>
-          <div className={`mt-0.5 text-sm tabular-nums ${(insight.loser?.unrealized_pnl ?? 0) >= 0 ? "positive" : "negative"}`}>
-            {insight.loser ? formatTwd(insight.loser.unrealized_pnl) : "—"}
-          </div>
-        </div>
-        <div className="rounded-xl border bg-white px-4 py-3" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xs font-bold text-slate-500">狀態</div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {insight.alertCount > 0 ? (
-              <span className="badge badge-danger">待處理 {insight.alertCount}</span>
-            ) : (
-              <span className="badge badge-good">無異常</span>
-            )}
-            {insight.priceOk ? (
-              <span className="badge badge-good">股價齊全</span>
-            ) : (
-              <span className="badge badge-warn">股價待補</span>
-            )}
-          </div>
-          <div className="mt-1 text-sm text-slate-500">
-            現金 {(s.cash_ratio * 100).toFixed(1)}% · 股票 {(s.equity_ratio * 100).toFixed(1)}%
-          </div>
+          <div className="mt-0.5 text-xs text-slate-500">未實現 + 已實現</div>
         </div>
       </section>
 

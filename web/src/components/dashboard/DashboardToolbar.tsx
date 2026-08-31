@@ -13,7 +13,6 @@ type Props = {
   totalAssets: number;
   cashRatio: number;
   equityRatio: number;
-  unrealizedPnl: number;
   trendLabel: string;
   trendUp: boolean | null;
   priceStatus: PriceStatus;
@@ -25,7 +24,6 @@ export function DashboardToolbar({
   totalAssets,
   cashRatio,
   equityRatio,
-  unrealizedPnl,
   trendLabel,
   trendUp,
   priceStatus,
@@ -107,22 +105,23 @@ export function DashboardToolbar({
 
   return (
     <>
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+      <section>
         <div>
           <div className="text-sm font-extrabold text-teal-700">今日決策中心</div>
           <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
             {formatTwd(totalAssets)}
           </h1>
+          {/* 未實現損益改由下方績效卡呈現，這行只留配置比例 */}
           <p className="mt-2 text-sm text-slate-500">
-            現金 {(cashRatio * 100).toFixed(1)}% · 股票 {(equityRatio * 100).toFixed(1)}% · 未實現{" "}
-            <span className={unrealizedPnl >= 0 ? "positive" : "negative"}>{formatTwd(unrealizedPnl)}</span>
+            現金 {(cashRatio * 100).toFixed(1)}% · 股票 {(equityRatio * 100).toFixed(1)}%
           </p>
           <p className={`mt-1 text-sm font-semibold ${trendUp === null ? "text-slate-500" : trendUp ? "positive" : "negative"}`}>
             {trendLabel}
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* 最常用的兩個動作放最前面，更新股價只是輔助功能 */}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
-              className="btn"
+              className="btn btn-primary"
               type="button"
               onClick={() => {
                 setError(null);
@@ -141,10 +140,10 @@ export function DashboardToolbar({
             >
               新增資金流
             </button>
+            <span className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
+            <PriceUpdateButton initialStatus={priceStatus} />
           </div>
         </div>
-
-        <PriceUpdateButton initialStatus={priceStatus} />
       </section>
 
       {okMsg ? (

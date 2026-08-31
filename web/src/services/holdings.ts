@@ -156,6 +156,117 @@ export async function listHoldings(): Promise<Holding[]> {
   return holdings.sort((a, b) => b.market_value - a.market_value);
 }
 
+// --- 已結清持股（曾經持有、目前股數為 0） ---
+
+export type ClosedPosition = {
+  security_id: string;
+  symbol: string;
+  name: string | null;
+  security_type: string;
+  first_buy_date: string;
+  last_sell_date: string;
+  holding_days: number;
+  total_buy_quantity: number;
+  total_buy_cost: number;
+  realized_pnl: number;
+  return_rate: number;
+  trade_count: number;
+};
+
+type ClosedTradeRow = TradeRow & {
+  security_id: string;
+  symbol: string;
+  name: string | null;
+  security_type: string;
+  trade_date: Date;
+};
+
+/**
+ * 已清倉標的：listHoldings 在股數歸零時回傳 null，這些標的會從所有頁面消失，
+ * 所以這裡獨立從 trades 重算一次，保留買賣時間與已實現損益。
+ */
+export async function listClosedPositions(): Promise<ClosedPosition[]> {
+  const sql = getDb();
+  const trades = await sql<ClosedTradeRow[]>`
+    select t.security_id, s.symbol, s.name, s.security_type,
+      t.trade_date, t.side, t.quantity, t.price,
+      coalesce(t.manual_fee, 0) as fee,
+      case when t.side = 'sell' then (t.quantity * t.price) * 0.003 else 0 end as tax
+    from trades t
+    join securities s on s.id = t.security_id
+    order by t.trade_date asc, t.created_at asc
+  `;
+
+  const grouped = new Map<string, ClosedTradeRow[]>();
+  for (const t of trades) {
+    const list = grouped.get(t.security_id);
+    if (list) list.push(t);
+    else grouped.set(t.security_id, [t]);
+  }
+
+  const result: ClosedPosition[] = [];
+
+  for (const [securityId, rows] of grouped) {
+    let qty = 0;
+    let totalCost = 0;
+    let realizedPnl = 0;
+    let totalBuyQty = 0;
+    let totalBuyCost = 0;
+    let firstBuy: Date | null = null;
+    let lastSell: Date | null = null;
+
+    for (const t of rows) {
+      const q = toNumber(t.quantity);
+      const p = toNumber(t.price);
+      const fee = toNumber(t.fee);
+      const tax = toNumber(t.tax);
+
+      if (t.side === "buy") {
+        totalCost += q * p + fee;
+        qty += q;
+        totalBuyQty += q;
+        totalBuyCost += q * p + fee;
+        if (!firstBuy) firstBuy = t.trade_date;
+      } else {
+        if (qty <= 0) continue;
+        const avg = totalCost / qty;
+        const sellQty = Math.min(q, qty);
+        const costOut = avg * sellQty;
+        // 賣出實收：價金扣掉手續費與證交稅
+        realizedPnl += sellQty * p - fee - tax - costOut;
+        totalCost -= costOut;
+        qty -= sellQty;
+        lastSell = t.trade_date;
+      }
+    }
+
+    // 浮點誤差可能讓歸零的股數殘留 1e-13，不能直接比 0
+    const isClosed = qty <= 1e-6;
+    if (!isClosed || !firstBuy || !lastSell) continue;
+
+    const first = rows[0];
+    const days = Math.round((lastSell.getTime() - firstBuy.getTime()) / 86_400_000);
+
+    result.push({
+      security_id: securityId,
+      symbol: first.symbol,
+      name: first.name,
+      security_type: first.security_type,
+      first_buy_date: formatIsoDate(firstBuy),
+      last_sell_date: formatIsoDate(lastSell),
+      holding_days: days,
+      total_buy_quantity: totalBuyQty,
+      total_buy_cost: totalBuyCost,
+      realized_pnl: realizedPnl,
+      return_rate: totalBuyCost > 0 ? realizedPnl / totalBuyCost : 0,
+      trade_count: rows.length,
+    });
+  }
+
+  // 最近清倉的排前面
+  return result.sort((a, b) => b.last_sell_date.localeCompare(a.last_sell_date));
+}
+
 // --- 價格歷史（sparkline 用） ---
 
 export type PricePoint = {

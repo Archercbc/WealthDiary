@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listTrades } from "@/services/trades";
 import { listCashFlows } from "@/services/cashFlows";
+import { listClosedPositions } from "@/services/holdings";
 import { getDb } from "@/lib/db";
 import { formatTwd, formatNumber, toNumber } from "@/lib/money";
 import { formatDate, formatMonthLabel } from "@/lib/dates";
@@ -22,11 +23,13 @@ export default async function ActivityPage({
   let error: string | null = null;
   let trades: Awaited<ReturnType<typeof listTrades>> = [];
   let flows: Awaited<ReturnType<typeof listCashFlows>> = [];
+  let closed: Awaited<ReturnType<typeof listClosedPositions>> = [];
   let monthly: { month: string; total_assets: number; incomplete: boolean }[] = [];
 
   try {
     trades = await listTrades();
     flows = await listCashFlows();
+    closed = await listClosedPositions();
     const rows = await getDb()<
       { month: Date; total_cash: string; total_equity_value: string; source: string }[]
     >`select month, total_cash, total_equity_value, source from monthly_snapshots order by month desc`;
@@ -45,9 +48,12 @@ export default async function ActivityPage({
 
   const tabs = [
     { id: "trades", label: "交易紀錄" },
+    { id: "closed", label: "已結清持股" },
     { id: "flows", label: "資金流" },
     { id: "monthly", label: "月度快照" },
   ] as const;
+
+  const closedTotal = closed.reduce((s, c) => s + c.realized_pnl, 0);
 
   return (
     <div className="space-y-5">
@@ -98,6 +104,53 @@ export default async function ActivityPage({
               </div>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {tab === "closed" ? (
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">已結清持股</h2>
+              <div className="panel-note">曾經持有、目前股數為 0 · {closed.length} 檔</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xs text-slate-500">累計已實現損益</div>
+              <div className={`text-lg font-extrabold tabular-nums ${closedTotal >= 0 ? "positive" : "negative"}`}>
+                {formatTwd(closedTotal)}
+              </div>
+            </div>
+          </div>
+          {closed.length === 0 ? (
+            <div className="px-4 py-6 text-center text-sm text-slate-400">還沒有完全賣出的標的</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {closed.map((c) => (
+                <div key={c.security_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-extrabold">
+                      {c.symbol} <span className="font-normal text-slate-500">{c.name ?? ""}</span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      買進 {c.first_buy_date} → 賣出 {c.last_sell_date} · 持有 {c.holding_days} 天
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-400">
+                      共買進 {formatNumber(c.total_buy_quantity, 0)} 股 · 投入 {formatTwd(c.total_buy_cost)} · {c.trade_count} 筆交易
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className={`font-extrabold tabular-nums ${c.realized_pnl >= 0 ? "positive" : "negative"}`}>
+                      {formatTwd(c.realized_pnl)}
+                    </div>
+                    <div className={`text-xs tabular-nums ${c.realized_pnl >= 0 ? "positive" : "negative"}`}>
+                      {c.return_rate >= 0 ? "+" : ""}
+                      {formatNumber(c.return_rate * 100, 1)}%
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
 

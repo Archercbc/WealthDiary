@@ -120,8 +120,9 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
             </div>
           </div>
           <div className="p-4">
+            {/* 用 grid 置中，不能用 margin：外層無 padding/border 會讓子層 margin 崩塌，圓心會被擠到圓環頂端 */}
             <div
-              className="mx-auto h-[140px] w-[140px] rounded-full"
+              className="mx-auto grid h-[140px] w-[140px] place-items-center rounded-full"
               style={{
                 background:
                   stops.length > 0
@@ -129,7 +130,7 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
                     : "#e2e8f0",
               }}
             >
-              <div className="relative m-8 flex h-[76px] w-[76px] flex-col items-center justify-center rounded-full border border-slate-200 bg-white text-center">
+              <div className="flex h-[76px] w-[76px] flex-col items-center justify-center rounded-full border border-slate-200 bg-white text-center">
                 <span className="text-[11px] text-slate-500">總現金</span>
                 <strong className={`text-xs tabular-nums ${totalCash < 0 ? "negative" : ""}`}>{formatTwd(totalCash)}</strong>
               </div>
