@@ -196,7 +196,8 @@ export function DashboardToolbar({
             </label>
             <label className="grid gap-1 text-sm">
               <span className="font-bold text-slate-600">單價</span>
-              <input name="price" type="number" step="0.01" min="0.0001" required className="rounded-lg border px-3 py-2" />
+              {/* min 必須是 step 的整數倍，否則 218 會被判定無效（最接近變成 217.9901 / 218.0001） */}
+              <input name="price" type="number" step="0.01" min="0.01" required className="rounded-lg border px-3 py-2" />
             </label>
           </div>
           <input name="manual_fee" type="number" step="1" placeholder="手續費（選填）" className="rounded-lg border px-3 py-2" />
