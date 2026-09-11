@@ -1,5 +1,4 @@
 import { getDashboardSummary } from "@/services/dashboard";
-import { listSecurities } from "@/services/securities";
 import { listClosedPositions } from "@/services/holdings";
 import { DashboardToolbar } from "@/components/dashboard/DashboardToolbar";
 import { DashboardCharts } from "@/components/dashboard/DashboardCharts";
@@ -42,22 +41,11 @@ export default async function DashboardPage() {
   // 各區塊獨立 fetch，任一失敗不影響整頁
   let summary: DashSummary | null = null;
   let summaryError: string | null = null;
-  let securitiesOpts: { id: string; label: string }[] = [];
 
   try {
     summary = await getDashboardSummary();
   } catch (e) {
     summaryError = e instanceof Error ? e.message : "無法載入總覽資料";
-  }
-
-  try {
-    const securities = await listSecurities();
-    securitiesOpts = securities.map((s) => ({
-      id: s.id,
-      label: `${s.symbol}${s.name ? ` ${s.name}` : ""}`,
-    }));
-  } catch {
-    /* 同上 */
   }
 
   let closedPositions: Awaited<ReturnType<typeof listClosedPositions>> = [];
@@ -80,9 +68,6 @@ export default async function DashboardPage() {
   const s = summary;
   const insight = buildInsight(s);
 
-  // 帳戶選單直接取用 summary 的資料，不再單獨查一次 accounts
-  const accountsOpts = s.accounts.map((a) => ({ id: a.id, label: a.name }));
-
   const totalCost = s.holdings.reduce((sum, h) => sum + h.total_cost, 0);
   const unrealizedRate = totalCost > 0 ? s.unrealized_pnl / totalCost : 0;
   const realizedPnl = closedPositions.reduce((sum, c) => sum + c.realized_pnl, 0);
@@ -96,9 +81,6 @@ export default async function DashboardPage() {
         equityRatio={s.equity_ratio}
         trendLabel={insight.trendLabel}
         trendUp={insight.trendUp}
-        priceStatus={s.price_status}
-        accounts={accountsOpts}
-        securities={securitiesOpts}
       />
 
       {/* 績效摘要：賺／虧最多與帳戶資訊已有專屬面板，這裡只放不重複的損益數字 */}

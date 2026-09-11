@@ -1,12 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatDateTime, formatIsoDate } from "@/lib/dates";
 import type { PriceStatus } from "@/services/prices";
 
 type Props = {
-  initialStatus: PriceStatus;
+  /** 未提供時掛載後自行向 /api/prices/status 取狀態（放在頂部 nav 的用法） */
+  initialStatus?: PriceStatus;
+};
+
+const EMPTY_STATUS: PriceStatus = {
+  last_updated_at: null,
+  last_price_date: null,
+  priced_count: 0,
+  total_count: 0,
+  source_label: null,
 };
 
 /**
@@ -16,8 +25,24 @@ type Props = {
 export function PriceUpdateButton({ initialStatus }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState(initialStatus ?? EMPTY_STATUS);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialStatus) return;
+    let cancelled = false;
+    fetch("/api/prices/status")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d?.status) setStatus(d.status);
+      })
+      .catch(() => {
+        /* 狀態讀取失敗不影響按鈕可用性 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialStatus]);
 
   async function handleUpdate() {
     setLoading(true);
@@ -50,18 +75,37 @@ export function PriceUpdateButton({ initialStatus }: Props) {
       ? formatIsoDate(status.last_price_date)
       : "尚未更新";
   const allPriced = status.priced_count === status.total_count && status.total_count > 0;
+  // 狀態尚未載入時不要顯示「尚未更新」，避免閃一下錯誤資訊
+  const loaded = status.total_count > 0 || status.last_updated_at != null;
 
   return (
     <>
       <button
-        className="btn min-h-9 px-3 text-sm font-semibold text-slate-600"
+        className="btn min-h-9 px-2.5 text-sm font-semibold text-slate-600"
         onClick={handleUpdate}
         disabled={loading}
-        title={`${status.priced_count}/${status.total_count} 檔有價 · 最後更新 ${lastUpdatedLabel} · 來源 ${status.source_label ?? "初始匯入 / 手動"}`}
+        title={
+          loaded
+            ? `${status.priced_count}/${status.total_count} 檔有價 · 最後更新 ${lastUpdatedLabel} · 來源 ${status.source_label ?? "初始匯入 / 手動"}`
+            : "更新盤後股價"
+        }
       >
-        <span className={`inline-block h-1.5 w-1.5 rounded-full ${allPriced ? "bg-teal-600" : "bg-amber-500"}`} />
-        {loading ? "更新中..." : "更新股價"}
-        <span className="text-xs font-normal text-slate-400">{lastUpdatedLabel}</span>
+        <span
+          className={`inline-block h-1.5 w-1.5 rounded-full ${
+            !loaded ? "bg-slate-300" : allPriced ? "bg-teal-600" : "bg-amber-500"
+          }`}
+        />
+        {loading ? (
+          "更新中"
+        ) : (
+          <>
+            <span className="hidden sm:inline">更新股價</span>
+            <span className="sm:hidden">股價</span>
+          </>
+        )}
+        {loaded ? (
+          <span className="hidden text-xs font-normal text-slate-400 sm:inline">{lastUpdatedLabel}</span>
+        ) : null}
       </button>
 
       {toast ? (
