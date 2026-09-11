@@ -277,9 +277,15 @@ export type PricePoint = {
 /** 取得每檔持股最近 30 筆歷史價格（供 sparkline） */
 export async function getPriceHistoryMap(): Promise<Map<string, PricePoint[]>> {
   const sql = getDb();
+  // 由 SQL 直接每檔取最近 30 筆，不要撈全表再用 JS 裁切
   const rows = await sql<{ security_id: string; price_date: Date; price: string }[]>`
     select security_id, price_date, price
-    from security_prices
+    from (
+      select security_id, price_date, price,
+        row_number() over (partition by security_id order by price_date desc) as rn
+      from security_prices
+    ) t
+    where rn <= 30
     order by security_id, price_date asc
   `;
   const map = new Map<string, PricePoint[]>();
@@ -287,10 +293,6 @@ export async function getPriceHistoryMap(): Promise<Map<string, PricePoint[]>> {
     const list = map.get(r.security_id) ?? [];
     list.push({ date: formatIsoDate(r.price_date), price: toNumber(r.price) });
     map.set(r.security_id, list);
-  }
-  // 每檔只保留最後 30 筆
-  for (const [k, v] of map) {
-    if (v.length > 30) map.set(k, v.slice(-30));
   }
   return map;
 }

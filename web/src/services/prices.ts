@@ -240,37 +240,45 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
 export async function getPriceStatus(): Promise<PriceStatus> {
   const sql = getDb();
 
-  const [counts] = await sql<{ total: string; priced: string }[]>`
+  // 併成單次往返：lateral join 保證即使 security_prices 為空也會回傳一列
+  const [row] = await sql<
+    {
+      total: string;
+      priced: string;
+      price_date: Date | null;
+      source: string | null;
+      created_at: Date | null;
+    }[]
+  >`
     select
       (select count(*) from securities) as total,
-      (select count(distinct security_id) from latest_security_prices) as priced
-  `;
-
-  const [latest] = await sql<
-    { price_date: Date | null; source: string | null; created_at: Date | null }[]
-  >`
-    select price_date, source, created_at
-    from security_prices
-    order by created_at desc
-    limit 1
+      (select count(distinct security_id) from latest_security_prices) as priced,
+      l.price_date, l.source, l.created_at
+    from (select 1) as one
+    left join lateral (
+      select price_date, source, created_at
+      from security_prices
+      order by created_at desc
+      limit 1
+    ) l on true
   `;
 
   const sourceLabel =
-    latest?.source === "twse"
+    row?.source === "twse"
       ? "TWSE 盤後"
-      : latest?.source === "tpex"
+      : row?.source === "tpex"
         ? "TPEx 盤後"
-        : latest?.source === "notion"
+        : row?.source === "notion"
           ? "初始匯入"
-          : latest?.source === "manual"
+          : row?.source === "manual"
             ? "手動"
-            : latest?.source ?? null;
+            : row?.source ?? null;
 
   return {
-    last_updated_at: latest?.created_at?.toISOString() ?? null,
-    last_price_date: latest?.price_date ? formatIsoDate(latest.price_date) : null,
-    priced_count: Number(counts?.priced ?? 0),
-    total_count: Number(counts?.total ?? 0),
+    last_updated_at: row?.created_at?.toISOString() ?? null,
+    last_price_date: row?.price_date ? formatIsoDate(row.price_date) : null,
+    priced_count: Number(row?.priced ?? 0),
+    total_count: Number(row?.total ?? 0),
     source_label: sourceLabel,
   };
 }

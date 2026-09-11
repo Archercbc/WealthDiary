@@ -1,5 +1,4 @@
 import { getDashboardSummary } from "@/services/dashboard";
-import { listAccounts } from "@/services/accounts";
 import { listSecurities } from "@/services/securities";
 import { listClosedPositions } from "@/services/holdings";
 import { DashboardToolbar } from "@/components/dashboard/DashboardToolbar";
@@ -43,20 +42,12 @@ export default async function DashboardPage() {
   // 各區塊獨立 fetch，任一失敗不影響整頁
   let summary: DashSummary | null = null;
   let summaryError: string | null = null;
-  let accountsOpts: { id: string; label: string }[] = [];
   let securitiesOpts: { id: string; label: string }[] = [];
 
   try {
     summary = await getDashboardSummary();
   } catch (e) {
     summaryError = e instanceof Error ? e.message : "無法載入總覽資料";
-  }
-
-  try {
-    const accounts = await listAccounts();
-    accountsOpts = accounts.map((a) => ({ id: a.id, label: a.name }));
-  } catch {
-    /* 帳戶載入失敗不阻斷頁面 */
   }
 
   try {
@@ -88,6 +79,9 @@ export default async function DashboardPage() {
 
   const s = summary;
   const insight = buildInsight(s);
+
+  // 帳戶選單直接取用 summary 的資料，不再單獨查一次 accounts
+  const accountsOpts = s.accounts.map((a) => ({ id: a.id, label: a.name }));
 
   const totalCost = s.holdings.reduce((sum, h) => sum + h.total_cost, 0);
   const unrealizedRate = totalCost > 0 ? s.unrealized_pnl / totalCost : 0;

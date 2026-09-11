@@ -25,15 +25,15 @@ function LoginForm() {
       callbackUrl,
     });
 
-    setLoading(false);
-
     if (res?.error) {
       setError("帳號或密碼錯誤");
+      setLoading(false);
       return;
     }
 
-    router.push(callbackUrl);
-    router.refresh();
+    // 刻意不關掉 loading：導頁完成前按鈕若變回「登入」會像是沒反應。
+    // 也不需要 refresh()，認證只在 middleware 判斷，沒有頁面讀 session。
+    router.replace(callbackUrl);
   }
 
   return (
