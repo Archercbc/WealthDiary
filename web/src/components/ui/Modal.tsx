@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 type Props = {
   open: boolean;
@@ -22,14 +23,16 @@ export function Modal({ open, title, onClose, children }: Props) {
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <button className="absolute inset-0 bg-black/40" aria-label="關閉" onClick={onClose} />
+  // 必須 portal 到 body：頂部 header 有 backdrop-blur，會讓裡面的 fixed
+  // 改以 header 當包含塊，彈窗就會貼在 64px 高的 nav 裡、噴出畫面。
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-center overflow-y-auto p-4">
+      <button className="fixed inset-0 bg-black/40" aria-label="關閉" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 max-h-[90vh] w-full overflow-y-auto rounded-t-xl border bg-white p-5 shadow-xl sm:max-w-lg sm:rounded-xl"
+        className="relative z-10 my-auto max-h-[min(90dvh,calc(100dvh-2rem))] w-full overflow-y-auto rounded-xl border bg-white p-5 shadow-xl sm:max-w-lg"
         style={{ borderColor: "var(--line)" }}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -40,6 +43,7 @@ export function Modal({ open, title, onClose, children }: Props) {
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

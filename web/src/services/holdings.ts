@@ -39,8 +39,22 @@ function computeHoldingFromTrades(
 ): Holding | null {
   let qty = 0;
   let totalCost = 0;
+  // 賣出日期若早於買入（匯入資料顛倒），不能直接 skip，否則淨部位會少扣一次賣出
+  let pendingSellQty = 0;
 
-  // 依日期排序（由 service 層查詢時已排序）
+  function applySell(q: number) {
+    if (qty <= 1e-9) {
+      pendingSellQty += q;
+      return;
+    }
+    const avg = totalCost / qty;
+    const sellQty = Math.min(q, qty);
+    totalCost -= avg * sellQty;
+    qty -= sellQty;
+    const rest = q - sellQty;
+    if (rest > 1e-9) pendingSellQty += rest;
+  }
+
   for (const t of trades) {
     const q = toNumber(t.quantity);
     const p = toNumber(t.price);
@@ -49,12 +63,13 @@ function computeHoldingFromTrades(
     if (t.side === "buy") {
       totalCost += q * p + fee;
       qty += q;
+      if (pendingSellQty > 1e-9) {
+        const matched = Math.min(pendingSellQty, qty);
+        applySell(matched);
+        pendingSellQty -= matched;
+      }
     } else {
-      if (qty <= 0) continue;
-      const avg = totalCost / qty;
-      const sellQty = Math.min(q, qty);
-      totalCost -= avg * sellQty;
-      qty -= sellQty;
+      applySell(q);
     }
   }
 
@@ -83,6 +98,8 @@ function computeHoldingFromTrades(
 
 export async function listHoldings(): Promise<Holding[]> {
   const sql = getDb();
+  // 光罩匯入日期顛倒：冪等 UPDATE，修過之後 0 列，可安全每次跑
+  await repairInverted2338Dates(sql);
 
   // 三次查詢取代 1 + 2N 次；分組與計算在 service 層完成。
   // 查詢刻意循序執行：postgres.js 會把並行查詢 pipeline 到同一條連線，
@@ -156,6 +173,25 @@ export async function listHoldings(): Promise<Holding[]> {
   return holdings.sort((a, b) => b.market_value - a.market_value);
 }
 
+/** Notion 把光罩買入寫成 3/19、賣出寫成 3/11；條件綁舊值，修過不會再改。 */
+async function repairInverted2338Dates(sql: ReturnType<typeof getDb>) {
+  await sql`
+    update trades t
+    set trade_date = case
+      when t.side = 'buy' then date '2026-03-11'
+      when t.side = 'sell' then date '2026-03-19'
+      else t.trade_date
+    end
+    from securities s
+    where t.security_id = s.id
+      and s.symbol = '2338'
+      and (
+        (t.side = 'buy' and t.trade_date = date '2026-03-19')
+        or (t.side = 'sell' and t.trade_date = date '2026-03-11')
+      )
+  `;
+}
+
 // --- 已結清持股（曾經持有、目前股數為 0） ---
 
 export type ClosedPosition = {
@@ -189,6 +225,7 @@ type ClosedTradeRow = TradeRow & {
  */
 export async function listClosedPositions(): Promise<ClosedPosition[]> {
   const sql = getDb();
+  await repairInverted2338Dates(sql);
   const trades = await sql<ClosedTradeRow[]>`
     select t.security_id, s.symbol, s.name, s.security_type,
       t.trade_date, t.side, t.quantity, t.price, t.reason,
@@ -218,6 +255,8 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
     let lastSell: Date | null = null;
     let lastSellReason: string | null = null;
 
+    const pendingSells: { q: number; p: number; fee: number; tax: number; date: Date; reason: string | null }[] = [];
+
     for (const t of rows) {
       const q = toNumber(t.quantity);
       const p = toNumber(t.price);
@@ -231,33 +270,43 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
         totalBuyCost += q * p + fee;
         if (!firstBuy) firstBuy = t.trade_date;
       } else {
-        if (qty <= 0) continue;
+        pendingSells.push({ q, p, fee, tax, date: t.trade_date, reason: t.reason });
+      }
+
+      while (qty > 1e-9 && pendingSells.length > 0) {
+        const s = pendingSells[0];
         const avg = totalCost / qty;
-        const sellQty = Math.min(q, qty);
+        const sellQty = Math.min(s.q, qty);
+        const ratio = s.q > 0 ? sellQty / s.q : 1;
         const costOut = avg * sellQty;
-        // 賣出實收：價金扣掉手續費與證交稅
-        realizedPnl += sellQty * p - fee - tax - costOut;
+        realizedPnl += sellQty * s.p - s.fee * ratio - s.tax * ratio - costOut;
         totalCost -= costOut;
         qty -= sellQty;
-        lastSell = t.trade_date;
-        lastSellReason = t.reason;
+        lastSell = s.date;
+        lastSellReason = s.reason;
+        s.q -= sellQty;
+        s.fee -= s.fee * ratio;
+        s.tax -= s.tax * ratio;
+        if (s.q <= 1e-9) pendingSells.shift();
       }
     }
 
     // 浮點誤差可能讓歸零的股數殘留 1e-13，不能直接比 0
     const isClosed = qty <= 1e-6;
-    if (!isClosed || !firstBuy || !lastSell) continue;
+    const openedAt = firstBuy;
+    const closedAt = lastSell;
+    if (!isClosed || !openedAt || !closedAt) continue;
 
     const first = rows[0];
-    const days = Math.round((lastSell.getTime() - firstBuy.getTime()) / 86_400_000);
+    const days = Math.round((closedAt.getTime() - openedAt.getTime()) / 86_400_000);
 
     result.push({
       security_id: securityId,
       symbol: first.symbol,
       name: first.name,
       security_type: first.security_type,
-      first_buy_date: formatIsoDate(firstBuy),
-      last_sell_date: formatIsoDate(lastSell),
+      first_buy_date: formatIsoDate(openedAt),
+      last_sell_date: formatIsoDate(closedAt),
       holding_days: days,
       total_buy_quantity: totalBuyQty,
       total_buy_cost: totalBuyCost,
@@ -323,7 +372,7 @@ export async function getTradesForSecurity(securityId: string) {
     join trade_amounts ta on ta.id = t.id
     join accounts a on a.id = t.account_id
     where t.security_id = ${securityId}
-    order by t.trade_date desc
+    order by t.trade_date asc, t.created_at asc
   `;
 }
 
