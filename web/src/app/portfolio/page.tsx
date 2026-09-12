@@ -27,9 +27,12 @@ export default async function PortfolioPage() {
 
   const list = holdings!;
   const equity = list.reduce((s, h) => s + h.market_value, 0);
-  const etfValue = list.filter((h) => h.security_type === "ETF").reduce((s, h) => s + h.market_value, 0);
+  const etfs = list.filter((h) => h.security_type === "ETF");
+  const stocks = list.filter((h) => h.security_type !== "ETF");
+  const etfValue = etfs.reduce((s, h) => s + h.market_value, 0);
   const stockValue = equity - etfValue;
   const pnl = list.reduce((s, h) => s + h.unrealized_pnl, 0);
+  const winners = list.filter((h) => h.unrealized_pnl > 0).length;
 
   return (
     <div className="space-y-5">
@@ -47,7 +50,7 @@ export default async function PortfolioPage() {
         <div className="metric">
           <div className="metric-label">未實現損益</div>
           <div className={`metric-value ${pnl >= 0 ? "positive" : "negative"}`}>{formatTwd(pnl)}</div>
-          <div className="metric-sub">紅漲綠跌</div>
+          <div className="metric-sub">{winners} / {list.length} 檔為正</div>
         </div>
         <div className="metric">
           <div className="metric-label">ETF</div>
@@ -61,15 +64,33 @@ export default async function PortfolioPage() {
         </div>
       </section>
 
-      <div className="panel">
-        <div className="panel-head">
-          <div>
-            <h2 className="panel-title">持股卡片</h2>
-            <div className="panel-note">含 sparkline 走勢 · 點擊開詳情</div>
+      {etfs.length > 0 ? (
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">ETF</h2>
+              <div className="panel-note">{etfs.length} 檔 · {formatTwd(etfValue)}</div>
+            </div>
           </div>
+          <StockCardsWithDetail holdings={etfs} priceHistory={priceHistory} />
         </div>
-        <StockCardsWithDetail holdings={list} priceHistory={priceHistory} />
-      </div>
+      ) : null}
+
+      {stocks.length > 0 ? (
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">個股</h2>
+              <div className="panel-note">{stocks.length} 檔 · {formatTwd(stockValue)}</div>
+            </div>
+          </div>
+          <StockCardsWithDetail holdings={stocks} priceHistory={priceHistory} />
+        </div>
+      ) : null}
+
+      {list.length === 0 ? (
+        <p className="text-sm text-slate-500">目前沒有持股。新增交易後這裡會出現股票卡片。</p>
+      ) : null}
     </div>
   );
 }

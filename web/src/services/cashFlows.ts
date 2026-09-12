@@ -10,6 +10,8 @@ export type CashFlow = {
   from_account_id: string | null;
   to_account_id: string | null;
   note: string | null;
+  from_account_name?: string | null;
+  to_account_name?: string | null;
 };
 
 export type CreateCashFlowInput = {
@@ -24,8 +26,15 @@ export type CreateCashFlowInput = {
 export async function listCashFlows(): Promise<CashFlow[]> {
   const sql = getDb();
   return sql<CashFlow[]>`
-    select * from cash_flows
-    order by flow_date desc, created_at desc
+    select
+      cf.id, cf.title, cf.flow_date, cf.flow_type, cf.amount,
+      cf.from_account_id, cf.to_account_id, cf.note,
+      fa.name as from_account_name,
+      ta.name as to_account_name
+    from cash_flows cf
+    left join accounts fa on fa.id = cf.from_account_id
+    left join accounts ta on ta.id = cf.to_account_id
+    order by cf.flow_date desc, cf.created_at desc
   `;
 }
 

@@ -171,6 +171,7 @@ export type ClosedPosition = {
   realized_pnl: number;
   return_rate: number;
   trade_count: number;
+  last_sell_reason: string | null;
 };
 
 type ClosedTradeRow = TradeRow & {
@@ -179,6 +180,7 @@ type ClosedTradeRow = TradeRow & {
   name: string | null;
   security_type: string;
   trade_date: Date;
+  reason: string | null;
 };
 
 /**
@@ -189,7 +191,7 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
   const sql = getDb();
   const trades = await sql<ClosedTradeRow[]>`
     select t.security_id, s.symbol, s.name, s.security_type,
-      t.trade_date, t.side, t.quantity, t.price,
+      t.trade_date, t.side, t.quantity, t.price, t.reason,
       coalesce(t.manual_fee, 0) as fee,
       case when t.side = 'sell' then (t.quantity * t.price) * 0.003 else 0 end as tax
     from trades t
@@ -214,6 +216,7 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
     let totalBuyCost = 0;
     let firstBuy: Date | null = null;
     let lastSell: Date | null = null;
+    let lastSellReason: string | null = null;
 
     for (const t of rows) {
       const q = toNumber(t.quantity);
@@ -237,6 +240,7 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
         totalCost -= costOut;
         qty -= sellQty;
         lastSell = t.trade_date;
+        lastSellReason = t.reason;
       }
     }
 
@@ -260,6 +264,7 @@ export async function listClosedPositions(): Promise<ClosedPosition[]> {
       realized_pnl: realizedPnl,
       return_rate: totalBuyCost > 0 ? realizedPnl / totalBuyCost : 0,
       trade_count: rows.length,
+      last_sell_reason: lastSellReason,
     });
   }
 

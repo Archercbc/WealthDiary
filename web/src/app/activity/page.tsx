@@ -2,17 +2,13 @@ import Link from "next/link";
 import { listTrades } from "@/services/trades";
 import { listCashFlows } from "@/services/cashFlows";
 import { listClosedPositions } from "@/services/holdings";
+import { ClosedPositionsPanel } from "@/components/dashboard/ClosedPositionsPanel";
+import { CashFlowBoard } from "@/components/dashboard/CashFlowBoard";
 import { getDb } from "@/lib/db";
 import { formatTwd, formatNumber, toNumber } from "@/lib/money";
-import { formatDate, formatMonthLabel } from "@/lib/dates";
+import { formatDate, formatMonthLabel, formatIsoDate } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
-
-const flowLabels: Record<string, string> = {
-  transfer: "轉帳",
-  deposit: "入金",
-  withdrawal: "提領",
-};
 
 export default async function ActivityPage({
   searchParams,
@@ -124,32 +120,7 @@ export default async function ActivityPage({
           {closed.length === 0 ? (
             <div className="px-4 py-6 text-center text-sm text-slate-400">還沒有完全賣出的標的</div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {closed.map((c) => (
-                <div key={c.security_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-extrabold">
-                      {c.symbol} <span className="font-normal text-slate-500">{c.name ?? ""}</span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      買進 {c.first_buy_date} → 賣出 {c.last_sell_date} · 持有 {c.holding_days} 天
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-400">
-                      共買進 {formatNumber(c.total_buy_quantity, 0)} 股 · 投入 {formatTwd(c.total_buy_cost)} · {c.trade_count} 筆交易
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className={`font-extrabold tabular-nums ${c.realized_pnl >= 0 ? "positive" : "negative"}`}>
-                      {formatTwd(c.realized_pnl)}
-                    </div>
-                    <div className={`text-xs tabular-nums ${c.realized_pnl >= 0 ? "positive" : "negative"}`}>
-                      {c.return_rate >= 0 ? "+" : ""}
-                      {formatNumber(c.return_rate * 100, 1)}%
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <ClosedPositionsPanel positions={closed} />
           )}
         </div>
       ) : null}
@@ -159,25 +130,21 @@ export default async function ActivityPage({
           <div className="panel-head">
             <div>
               <h2 className="panel-title">資金流</h2>
-              <div className="panel-note">{flows.length} 筆</div>
+              <div className="panel-note">入金 / 提領 / 轉帳 · {flows.length} 筆</div>
             </div>
-            <Link href="/cash-flows" className="btn min-h-9 px-3 text-sm">
-              查看完整紀錄
-            </Link>
           </div>
-          <div className="divide-y divide-slate-100">
-            {flows.slice(0, 30).map((f) => (
-              <div key={f.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div>
-                  <div className="font-extrabold">
-                    {flowLabels[f.flow_type] ?? f.flow_type} · {f.title ?? "—"}
-                  </div>
-                  <div className="text-xs text-slate-500">{formatDate(f.flow_date)}</div>
-                </div>
-                <div className="tabular-nums font-bold">{formatTwd(f.amount)}</div>
-              </div>
-            ))}
-          </div>
+          <CashFlowBoard
+            flows={flows.map((f) => ({
+              id: f.id,
+              flow_date: formatIsoDate(f.flow_date),
+              flow_type: f.flow_type,
+              amount: f.amount,
+              note: f.note,
+              title: f.title,
+              from_account_name: f.from_account_name ?? null,
+              to_account_name: f.to_account_name ?? null,
+            }))}
+          />
         </div>
       ) : null}
 

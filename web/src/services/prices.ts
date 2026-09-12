@@ -147,12 +147,45 @@ async function fetchTpexMap(): Promise<{ prices: Map<string, number>; tradeDate:
   return { prices, tradeDate };
 }
 
-/** 從 TWSE / TPEx 盤後資料更新 security_prices；失敗標的保留舊價 */
-export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult> {
+/** 從 TWSE / TPEx 盤後資料更新 security_prices；失敗標的保留舊價。
+ *  預設只更新目前持股（股數 > 0），已結清標的不跟著每天刷價。
+ *  指定 securityId 時只更新那一檔，供已結清持股詳情的手動更新使用。
+ */
+export async function updateLatestPricesFromMarket(opts?: {
+  securityId?: string;
+}): Promise<PriceUpdateResult> {
   const sql = getDb();
-  const securities = await sql<{ id: string; symbol: string }[]>`
-    select id, symbol from securities order by symbol
-  `;
+  const securities = opts?.securityId
+    ? await sql<{ id: string; symbol: string }[]>`
+        select id, symbol from securities where id = ${opts.securityId}
+      `
+    : await sql<{ id: string; symbol: string }[]>`
+        select s.id, s.symbol
+        from securities s
+        join (
+          select security_id,
+            sum(case when side = 'buy' then quantity else -quantity end) as qty
+          from trades
+          group by security_id
+        ) t on t.security_id = s.id
+        where t.qty > 0.0001
+        order by s.symbol
+      `;
+
+  if (opts?.securityId && securities.length === 0) {
+    throw new Error("找不到此標的");
+  }
+
+  const empty: PriceUpdateResult = {
+    updated: 0,
+    failed: 0,
+    skipped: 0,
+    failures: [],
+    price_date: null,
+    updated_at: new Date().toISOString(),
+    ohlc_upserted: 0,
+  };
+  if (securities.length === 0) return empty;
 
   // 任一來源失敗不阻斷整個更新流程
   let twse: {
@@ -250,9 +283,23 @@ export async function getPriceStatus(): Promise<PriceStatus> {
       created_at: Date | null;
     }[]
   >`
+    with held as (
+      select security_id
+      from (
+        select security_id,
+          sum(case when side = 'buy' then quantity else -quantity end) as qty
+        from trades
+        group by security_id
+      ) t
+      where t.qty > 0.0001
+    )
     select
-      (select count(*) from securities) as total,
-      (select count(distinct security_id) from latest_security_prices) as priced,
+      (select count(*) from held) as total,
+      (
+        select count(distinct lsp.security_id)
+        from latest_security_prices lsp
+        join held h on h.security_id = lsp.security_id
+      ) as priced,
       l.price_date, l.source, l.created_at
     from (select 1) as one
     left join lateral (
