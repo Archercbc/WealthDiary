@@ -188,8 +188,23 @@ function movingAverage(closes: number[], period: number): (number | null)[] {
 /**
  * 讀取 K 線與均線。
  * 多取 59 筆前置資料讓最前面的 K 棒也有 MA60，回傳時再裁掉。
+ * months：可見區間（約每月 22 交易日）；limit 可再覆寫筆數上限。
  */
-export async function getCandles(securityId: string, limit = 120): Promise<CandleWithMA[]> {
+export async function getCandles(
+  securityId: string,
+  options: { limit?: number; months?: number } = {}
+): Promise<CandleWithMA[]> {
+  const months =
+    options.months != null && options.months > 0 ? Math.min(Math.floor(options.months), 36) : null;
+  const limit = Math.min(
+    options.limit != null && options.limit > 0
+      ? Math.floor(options.limit)
+      : months
+        ? months * 22
+        : 120,
+    800
+  );
+
   const sql = getDb();
   const rows = await sql<
     { trade_date: Date; open: string; high: string; low: string; close: string; volume: string | null }[]

@@ -23,6 +23,7 @@ create table if not exists securities (
   symbol text not null,
   name text,
   security_type text not null,
+  industry text,
   strategy text,
   note text,
   notion_page_id text,
@@ -183,3 +184,45 @@ select distinct on (security_id)
   source
 from security_prices
 order by security_id, price_date desc;
+
+-- 股利入帳（現金以 cash_flows deposit 連動）
+create table if not exists dividends (
+  id uuid primary key default gen_random_uuid(),
+  security_id uuid not null references securities(id),
+  account_id uuid not null references accounts(id),
+  ex_date date,
+  pay_date date not null,
+  shares numeric(18, 4) not null check (shares > 0),
+  per_share numeric(18, 6) not null check (per_share >= 0),
+  amount numeric(18, 2) not null check (amount >= 0),
+  cash_flow_id uuid references cash_flows(id) on delete set null,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_dividends_security on dividends (security_id, pay_date desc);
+
+-- 監控規則與站內通知
+create table if not exists alert_rules (
+  id uuid primary key default gen_random_uuid(),
+  rule_type text not null check (rule_type in ('ma_cross', 'price', 'dca', 'stale_price')),
+  security_id uuid references securities(id) on delete cascade,
+  params jsonb not null default '{}',
+  enabled boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists alert_events (
+  id uuid primary key default gen_random_uuid(),
+  rule_id uuid not null references alert_rules(id) on delete cascade,
+  occurred_on date not null,
+  triggered_symbol text not null default '*',
+  title text not null,
+  message text not null,
+  read_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (rule_id, occurred_on, triggered_symbol)
+);
+
+create index if not exists idx_alert_events_unread on alert_events (created_at desc) where read_at is null;
+

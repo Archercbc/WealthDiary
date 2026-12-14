@@ -28,7 +28,7 @@ function asOfDate(monthStartIso: string): string {
 }
 
 /** 截至 asOf 的總現金（期初 + 資金流 + 交易現金影響） */
-async function computeCashAsOf(asOf: string): Promise<number> {
+export async function computeCashAsOf(asOf: string): Promise<number> {
   const sql = getDb();
 
   const [row] = await sql<{ cash: string }[]>`

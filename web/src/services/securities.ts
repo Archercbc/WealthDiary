@@ -5,6 +5,7 @@ export type Security = {
   symbol: string;
   name: string | null;
   security_type: string;
+  industry: string | null;
   strategy: string | null;
   note: string | null;
 };

@@ -11,7 +11,8 @@
     "db:seed": "node scripts/init-db.mjs",
     "db:patch-cash": "node scripts/patch-cash.mjs",
     "db:init-ohlc": "node scripts/init-ohlc.mjs",
-    "db:sync-monthly": "node scripts/sync-monthly.mjs"
+    "db:sync-monthly": "node scripts/sync-monthly.mjs",
+    "db:patch-features": "node scripts/patch-features.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

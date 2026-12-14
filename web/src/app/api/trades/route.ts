@@ -22,6 +22,7 @@ export async function POST(req: Request) {
       price: Number(body.price),
       manual_fee: body.manual_fee ? Number(body.manual_fee) : undefined,
       reason: body.reason ? String(body.reason) : undefined,
+      note: body.note ? String(body.note) : undefined,
     });
     return jsonUtf8({ ok: true, trade: row });
   } catch (e) {

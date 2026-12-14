@@ -5,11 +5,13 @@ import {
   createChart,
   createSeriesMarkers,
   CandlestickSeries,
+  HistogramSeries,
   LineSeries,
   type IChartApi,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type CandlestickData,
+  type HistogramData,
   type Time,
 } from "lightweight-charts";
 import { formatNumber } from "@/lib/money";
@@ -20,6 +22,7 @@ export type CandleRow = {
   high: number;
   low: number;
   close: number;
+  volume: number | null;
   ma5: number | null;
   ma20: number | null;
   ma60: number | null;
@@ -52,11 +55,20 @@ function fmt(n: number | null | undefined) {
   return formatNumber(n, 2);
 }
 
+/** 成交量以張顯示（1 張 = 1000 股） */
+function fmtVol(n: number | null | undefined) {
+  if (n == null) return "—";
+  const lots = n / 1000;
+  if (lots >= 10000) return `${(lots / 10000).toFixed(2)} 萬張`;
+  return `${formatNumber(lots, lots >= 100 ? 0 : 1)} 張`;
+}
+
 export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
   function StockCandleChart({ candles, markers, focusDate }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+    const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
     const ma5Ref = useRef<ISeriesApi<"Line"> | null>(null);
     const ma20Ref = useRef<ISeriesApi<"Line"> | null>(null);
     const ma60Ref = useRef<ISeriesApi<"Line"> | null>(null);
@@ -90,7 +102,7 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
       if (!containerRef.current) return;
 
       const chart = createChart(containerRef.current, {
-        height: 300,
+        height: 380,
         layout: {
           background: { color: "transparent" },
           textColor: "#64748b",
@@ -126,15 +138,28 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
       const ma60 = chart.addSeries(LineSeries, {
         color: "#a855f7", lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
       });
+      // pane 1：成交量獨立窗格
+      const volumeSeries = chart.addSeries(
+        HistogramSeries,
+        {
+          priceFormat: { type: "volume" },
+          priceLineVisible: false,
+          lastValueVisible: false,
+        },
+        1
+      );
+      const panes = chart.panes();
+      panes[0]?.setStretchFactor(0.75);
+      panes[1]?.setStretchFactor(0.25);
 
       chartRef.current = chart;
       candleRef.current = candleSeries;
+      volumeRef.current = volumeSeries;
       ma5Ref.current = ma5;
       ma20Ref.current = ma20;
       ma60Ref.current = ma60;
       markersPluginRef.current = createSeriesMarkers(candleSeries, []);
 
-      // hover → 左上角詳情
       chart.subscribeCrosshairMove((param) => {
         if (!param.time) {
           setHover(null);
@@ -157,6 +182,7 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
         chart.remove();
         chartRef.current = null;
         candleRef.current = null;
+        volumeRef.current = null;
         ma5Ref.current = null;
         ma20Ref.current = null;
         ma60Ref.current = null;
@@ -175,6 +201,16 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
         close: c.close,
       }));
       candleRef.current.setData(candleData);
+
+      const volumeData: HistogramData<Time>[] = candles
+        .filter((c) => c.volume != null)
+        .map((c) => ({
+          time: toTime(c.date),
+          value: c.volume!,
+          color: c.close >= c.open ? "rgba(180, 35, 24, 0.55)" : "rgba(21, 128, 61, 0.55)",
+        }));
+      volumeRef.current?.setData(volumeData);
+
       ma5Ref.current?.setData(
         candles.filter((c) => c.ma5 != null).map((c) => ({ time: toTime(c.date), value: c.ma5! }))
       );
@@ -196,7 +232,6 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
       );
 
       chartRef.current?.timeScale().fitContent();
-      // 預設顯示最後一根
       setHover(candles[candles.length - 1] ?? null);
     }, [candles, markers]);
 
@@ -215,7 +250,7 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
 
     if (candles.length === 0) {
       return (
-        <div className="flex h-[300px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">
+        <div className="flex h-[380px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">
           尚無日 K 資料
         </div>
       );
@@ -229,12 +264,12 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
           <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3 bg-amber-500" />MA5</span>
           <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3 bg-blue-500" />MA20</span>
           <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3 bg-purple-500" />MA60</span>
+          <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 bg-red-800/60" />量</span>
           <span className="flex items-center gap-1"><span className="text-red-700">▲</span>買入</span>
           <span className="flex items-center gap-1"><span className="text-green-700">▼</span>賣出</span>
         </div>
 
         <div className="relative w-full">
-          {/* 左上角 hover 詳情 */}
           {hover ? (
             <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-lg border border-slate-200/80 bg-white/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur">
               <div className="mb-1 font-bold text-slate-700">{hover.date}</div>
@@ -247,6 +282,8 @@ export const StockCandleChart = forwardRef<StockCandleChartHandle, Props>(
                 <span className="text-right font-semibold">{fmt(hover.low)}</span>
                 <span className="text-slate-400">收</span>
                 <span className={`text-right font-bold ${up ? "positive" : "negative"}`}>{fmt(hover.close)}</span>
+                <span className="text-slate-400">量</span>
+                <span className="text-right font-semibold">{fmtVol(hover.volume)}</span>
                 <span className="text-amber-600">MA5</span>
                 <span className="text-right">{fmt(hover.ma5)}</span>
                 <span className="text-blue-600">MA20</span>

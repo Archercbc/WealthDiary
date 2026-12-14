@@ -177,11 +177,24 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
   const priceDate = twse.tradeDate ?? tpex.tradeDate ?? new Date().toISOString().slice(0, 10);
   const now = new Date().toISOString();
 
-  let updated = 0;
-  let failed = 0;
-  let skipped = 0;
-  let ohlcUpserted = 0;
+  const priceRows: {
+    security_id: string;
+    price_date: string;
+    price: number;
+    source: string;
+  }[] = [];
+  const ohlcRows: {
+    security_id: string;
+    trade_date: string;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number | null;
+    source: string;
+  }[] = [];
   const failures: { symbol: string; reason: string }[] = [];
+  let failed = 0;
 
   for (const sec of securities) {
     let price: number | null = null;
@@ -201,29 +214,47 @@ export async function updateLatestPricesFromMarket(): Promise<PriceUpdateResult>
       continue;
     }
 
+    priceRows.push({ security_id: sec.id, price_date: priceDate, price, source });
+
+    // 上市股：同一筆 STOCK_DAY_ALL 已含開高低收，一併寫入日 K
+    const day = twse.ohlc.get(sec.symbol);
+    if (day) {
+      ohlcRows.push({
+        security_id: sec.id,
+        trade_date: priceDate,
+        open: day.open,
+        high: day.high,
+        low: day.low,
+        close: day.close,
+        volume: day.volume,
+        source: "twse",
+      });
+    }
+  }
+
+  let updated = 0;
+  const skipped = 0;
+  let ohlcUpserted = 0;
+
+  if (priceRows.length > 0) {
     const result = await sql`
-      insert into security_prices (security_id, price_date, price, source)
-      values (${sec.id}, ${priceDate}, ${price}, ${source})
+      insert into security_prices ${sql(priceRows, "security_id", "price_date", "price", "source")}
       on conflict (security_id, price_date, source)
       do update set price = excluded.price, created_at = now()
       returning id
     `;
+    updated = result.length;
+  }
 
-    if (result.length > 0) updated += 1;
-    else skipped += 1;
-
-    // 上市股：同一筆 STOCK_DAY_ALL 已含開高低收，一併寫入日 K 表
-    const day = twse.ohlc.get(sec.symbol);
-    if (day) {
-      await sql`
-        insert into security_ohlc (security_id, trade_date, open, high, low, close, volume, source)
-        values (${sec.id}, ${priceDate}, ${day.open}, ${day.high}, ${day.low}, ${day.close}, ${day.volume}, 'twse')
-        on conflict (security_id, trade_date) do update set
-          open = excluded.open, high = excluded.high, low = excluded.low,
-          close = excluded.close, volume = excluded.volume, source = excluded.source
-      `;
-      ohlcUpserted += 1;
-    }
+  if (ohlcRows.length > 0) {
+    const result = await sql`
+      insert into security_ohlc ${sql(ohlcRows, "security_id", "trade_date", "open", "high", "low", "close", "volume", "source")}
+      on conflict (security_id, trade_date) do update set
+        open = excluded.open, high = excluded.high, low = excluded.low,
+        close = excluded.close, volume = excluded.volume, source = excluded.source
+      returning id
+    `;
+    ohlcUpserted = result.length;
   }
 
   return {

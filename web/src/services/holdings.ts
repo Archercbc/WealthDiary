@@ -7,6 +7,7 @@ export type Holding = {
   symbol: string;
   name: string | null;
   security_type: string;
+  industry: string | null;
   quantity: number;
   average_cost: number;
   total_cost: number;
@@ -33,6 +34,7 @@ function computeHoldingFromTrades(
   name: string | null,
   securityId: string,
   securityType: string,
+  industry: string | null,
   trades: TradeRow[],
   latestPrice: number,
   priceMeta: { price_date: Date | null; source: string | null; created_at: Date | null }
@@ -68,6 +70,7 @@ function computeHoldingFromTrades(
     symbol,
     name,
     security_type: securityType,
+    industry,
     quantity: qty,
     average_cost: averageCost,
     total_cost: totalCost,
@@ -82,15 +85,24 @@ function computeHoldingFromTrades(
 }
 
 export async function listHoldings(): Promise<Holding[]> {
+  const { holdings } = await listHoldingsWithSecurities();
+  return holdings;
+}
+
+/** 持股 + 全部標的（總覽工具列下拉可共用，避免再查一次 securities） */
+export async function listHoldingsWithSecurities(): Promise<{
+  holdings: Holding[];
+  securities: { id: string; symbol: string; name: string | null }[];
+}> {
   const sql = getDb();
 
   // 三次查詢取代 1 + 2N 次；分組與計算在 service 層完成。
   // 查詢刻意循序執行：postgres.js 會把並行查詢 pipeline 到同一條連線，
   // Supabase 交易模式 pooler 不支援 pipeline，會讓請求卡住。
   const securities = await sql<
-    { id: string; symbol: string; name: string | null; security_type: string }[]
+    { id: string; symbol: string; name: string | null; security_type: string; industry: string | null }[]
   >`
-    select id, symbol, name, security_type from securities
+    select id, symbol, name, security_type, industry from securities
   `;
   const trades = await sql<(TradeRow & { security_id: string })[]>`
     select t.security_id, t.side, t.quantity, t.price,
@@ -142,6 +154,7 @@ export async function listHoldings(): Promise<Holding[]> {
       sec.name,
       sec.id,
       sec.security_type,
+      sec.industry,
       tradesBySecurity.get(sec.id) ?? [],
       meta?.price ?? 0,
       {
@@ -153,7 +166,10 @@ export async function listHoldings(): Promise<Holding[]> {
     if (holding) holdings.push(holding);
   }
 
-  return holdings.sort((a, b) => b.market_value - a.market_value);
+  return {
+    holdings: holdings.sort((a, b) => b.market_value - a.market_value),
+    securities: securities.map((s) => ({ id: s.id, symbol: s.symbol, name: s.name })),
+  };
 }
 
 // --- 價格歷史（sparkline 用） ---
@@ -166,9 +182,19 @@ export type PricePoint = {
 /** 取得每檔持股最近 30 筆歷史價格（供 sparkline） */
 export async function getPriceHistoryMap(): Promise<Map<string, PricePoint[]>> {
   const sql = getDb();
+  // 先用 45 曆日縮小範圍（約 30 個交易日），再用 window 每檔只取最近 30 筆
   const rows = await sql<{ security_id: string; price_date: Date; price: string }[]>`
     select security_id, price_date, price
-    from security_prices
+    from (
+      select
+        security_id,
+        price_date,
+        price,
+        row_number() over (partition by security_id order by price_date desc) as rn
+      from security_prices
+      where price_date >= (current_date - interval '45 days')
+    ) t
+    where rn <= 30
     order by security_id, price_date asc
   `;
   const map = new Map<string, PricePoint[]>();
@@ -176,10 +202,6 @@ export async function getPriceHistoryMap(): Promise<Map<string, PricePoint[]>> {
     const list = map.get(r.security_id) ?? [];
     list.push({ date: formatIsoDate(r.price_date), price: toNumber(r.price) });
     map.set(r.security_id, list);
-  }
-  // 每檔只保留最後 30 筆
-  for (const [k, v] of map) {
-    if (v.length > 30) map.set(k, v.slice(-30));
   }
   return map;
 }

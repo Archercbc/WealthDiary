@@ -1,6 +1,7 @@
 import { updateLatestPricesFromMarket } from "@/services/prices";
 import { syncOhlcBatch } from "@/services/ohlc";
 import { syncMonthlySnapshots } from "@/services/monthlySnapshots";
+import { evaluateAlerts } from "@/services/alerts";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -34,9 +35,15 @@ export async function GET(req: NextRequest) {
     const prices = await updateLatestPricesFromMarket();
     const ohlc = await syncOhlcBatch({ limit: 3, months: 6 });
     const monthly = await syncMonthlySnapshots();
+    let alerts: { created: number; checked: number } | { error: string } = { created: 0, checked: 0 };
+    try {
+      alerts = await evaluateAlerts();
+    } catch (e) {
+      alerts = { error: e instanceof Error ? e.message : "提醒掃描失敗" };
+    }
 
     return NextResponse.json(
-      { prices, ohlc, monthly },
+      { prices, ohlc, monthly, alerts },
       { headers: { "Content-Type": "application/json; charset=utf-8" } }
     );
   } catch (e) {

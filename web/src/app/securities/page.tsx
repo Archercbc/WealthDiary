@@ -28,6 +28,7 @@ export default async function SecuritiesPage() {
                   <th className="px-4 py-2">代號</th>
                   <th className="px-4 py-2">名稱</th>
                   <th className="px-4 py-2">類型</th>
+                  <th className="px-4 py-2">產業</th>
                 </tr>
               </thead>
               <tbody>
@@ -36,6 +37,7 @@ export default async function SecuritiesPage() {
                     <td className="px-4 py-2 font-medium">{s.symbol}</td>
                     <td className="px-4 py-2">{s.name ?? "—"}</td>
                     <td className="px-4 py-2">{s.security_type}</td>
+                    <td className="px-4 py-2">{s.industry ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -35,7 +35,7 @@ export type CreateTradeInput = {
   note?: string;
 };
 
-export async function listTrades(): Promise<TradeWithMeta[]> {
+export async function listTrades(limit?: number): Promise<TradeWithMeta[]> {
   const sql = getDb();
   return sql<TradeWithMeta[]>`
     select
@@ -49,7 +49,58 @@ export async function listTrades(): Promise<TradeWithMeta[]> {
     join accounts a on a.id = t.account_id
     join trade_amounts ta on ta.id = t.id
     order by t.trade_date desc, t.created_at desc
+    ${limit != null ? sql`limit ${limit}` : sql``}
   `;
+}
+
+export async function listJournal(options?: {
+  securityId?: string;
+  q?: string;
+}): Promise<TradeWithMeta[]> {
+  const sql = getDb();
+  const securityId = options?.securityId ?? null;
+  const q = options?.q?.trim() ? `%${options.q.trim()}%` : null;
+  return sql<TradeWithMeta[]>`
+    select
+      t.id, t.title, t.trade_date, t.side, t.account_id, t.security_id,
+      t.quantity, t.price, t.manual_fee, t.reason, t.note,
+      s.symbol, s.name as security_name,
+      a.name as account_name,
+      ta.gross_amount, ta.cash_impact
+    from trades t
+    join securities s on s.id = t.security_id
+    join accounts a on a.id = t.account_id
+    join trade_amounts ta on ta.id = t.id
+    where (
+        (t.reason is not null and btrim(t.reason) <> '')
+        or (t.note is not null and btrim(t.note) <> '')
+      )
+      and (${securityId}::uuid is null or t.security_id = ${securityId})
+      and (
+        ${q}::text is null
+        or t.reason ilike ${q}
+        or t.note ilike ${q}
+        or s.symbol ilike ${q}
+      )
+    order by t.trade_date desc, t.created_at desc
+  `;
+}
+
+export async function updateTradeJournal(
+  id: string,
+  input: { reason?: string; note?: string }
+): Promise<Trade> {
+  const sql = getDb();
+  const [row] = await sql<Trade[]>`
+    update trades set
+      reason = ${input.reason ?? null},
+      note = ${input.note ?? null},
+      updated_at = now()
+    where id = ${id}
+    returning *
+  `;
+  if (!row) throw new Error("找不到交易");
+  return row;
 }
 
 export async function createTrade(input: CreateTradeInput): Promise<Trade> {
@@ -74,3 +125,4 @@ export async function createTrade(input: CreateTradeInput): Promise<Trade> {
   `;
   return row;
 }
+

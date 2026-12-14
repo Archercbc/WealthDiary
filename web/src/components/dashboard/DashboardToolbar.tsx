@@ -59,6 +59,7 @@ export function DashboardToolbar({
           price: fd.get("price"),
           manual_fee: fd.get("manual_fee") || undefined,
           reason: fd.get("reason") || undefined,
+          note: fd.get("note") || undefined,
         }),
       });
       const data = await res.json();
@@ -200,6 +201,7 @@ export function DashboardToolbar({
           </div>
           <input name="manual_fee" type="number" step="1" placeholder="手續費（選填）" className="rounded-lg border px-3 py-2" />
           <input name="reason" placeholder="決策原因" className="rounded-lg border px-3 py-2" />
+          <textarea name="note" placeholder="交易日記（選填）" rows={2} className="rounded-lg border px-3 py-2" />
           {error ? <p className="text-sm text-red-700">{error}</p> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? "儲存中..." : "儲存交易"}

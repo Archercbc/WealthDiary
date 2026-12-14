@@ -30,10 +30,17 @@ type TradeForDetail = {
   account_name: string;
 };
 
+const RANGE_OPTIONS = [
+  { months: 3, label: "3M" },
+  { months: 6, label: "6M" },
+  { months: 12, label: "1Y" },
+] as const;
+
 export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
   const [trades, setTrades] = useState<TradeForDetail[]>([]);
   const [candles, setCandles] = useState<CandleRow[]>([]);
   const [markers, setMarkers] = useState<MarkerRow[]>([]);
+  const [months, setMonths] = useState(6);
   const [loading, setLoading] = useState(false);
   const [chartLoading, setChartLoading] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
@@ -43,31 +50,44 @@ export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
 
   const h = holdings.find((x) => x.security_id === selectedId);
 
-  // 載入交易 + K 線
   useEffect(() => {
     if (!selectedId) return;
+    let cancelled = false;
     setLoading(true);
     setChartLoading(true);
     setChartError(null);
     setFocusDate(null);
-    setCandles([]);
-    setMarkers([]);
 
     fetch(`/api/securities/${selectedId}/trades`)
       .then((r) => r.json())
-      .then((d) => setTrades(d.trades ?? []))
-      .catch(() => setTrades([]))
-      .finally(() => setLoading(false));
+      .then((d) => {
+        if (!cancelled) setTrades(d.trades ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setTrades([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-    fetch(`/api/securities/${selectedId}/ohlc?limit=120`)
+    fetch(`/api/securities/${selectedId}/ohlc?months=${months}`)
       .then((r) => r.json())
       .then((d) => {
+        if (cancelled) return;
         setCandles(d.candles ?? []);
         setMarkers(d.markers ?? []);
       })
-      .catch(() => setChartError("無法載入日 K"))
-      .finally(() => setChartLoading(false));
-  }, [selectedId]);
+      .catch(() => {
+        if (!cancelled) setChartError("無法載入日 K");
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, months]);
 
   async function handleBackfill() {
     if (!selectedId) return;
@@ -77,13 +97,14 @@ export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
       const res = await fetch(`/api/securities/${selectedId}/ohlc`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ months: 6 }),
+        body: JSON.stringify({ months }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "回填失敗");
 
-      // 重新讀取圖表資料
-      const ohlc = await fetch(`/api/securities/${selectedId}/ohlc?limit=120`).then((r) => r.json());
+      const ohlc = await fetch(`/api/securities/${selectedId}/ohlc?months=${months}`).then((r) =>
+        r.json()
+      );
       setCandles(ohlc.candles ?? []);
       setMarkers(ohlc.markers ?? []);
     } catch (e) {
@@ -103,7 +124,6 @@ export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
   return (
     <Modal open={!!selectedId} title={`${h.symbol} ${h.name ?? ""}`} onClose={onClose}>
       <div className="space-y-4">
-        {/* 核心數字 */}
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div>
             <span className="text-xs text-slate-500">市值</span>
@@ -137,34 +157,53 @@ export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
           </div>
         </div>
 
-        {/* 日 K 圖 */}
         <div>
-          <div className="mb-1 flex items-center justify-between">
-            <div className="text-xs font-bold text-slate-500">日 K · MA5 / MA20 / MA60</div>
-            <button
-              type="button"
-              className="btn min-h-8 px-2.5 text-xs"
-              onClick={handleBackfill}
-              disabled={backfilling}
-            >
-              {backfilling ? "抓取中..." : candles.length === 0 ? "載入日 K" : "更新日 K"}
-            </button>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-500">日 K · 成交量 · MA</div>
+            <div className="flex items-center gap-1">
+              {RANGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.months}
+                  type="button"
+                  className={`btn min-h-8 px-2 text-xs ${months === opt.months ? "btn-primary" : ""}`}
+                  onClick={() => setMonths(opt.months)}
+                  disabled={chartLoading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn min-h-8 px-2.5 text-xs"
+                onClick={handleBackfill}
+                disabled={backfilling}
+              >
+                {backfilling ? "抓取中..." : candles.length === 0 ? "載入日 K" : "更新日 K"}
+              </button>
+            </div>
           </div>
-          {chartLoading ? (
+          {chartLoading && candles.length === 0 ? (
             <div className="flex h-[280px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">
               載入圖表中...
             </div>
           ) : candles.length > 0 ? (
-            <StockCandleChart
-              ref={chartRef}
-              candles={candles}
-              markers={markers}
-              focusDate={focusDate}
-            />
+            <div className="relative">
+              {backfilling ? (
+                <div className="absolute right-2 top-2 z-20 rounded bg-white/90 px-2 py-1 text-[10px] text-slate-500 shadow">
+                  背景更新中…
+                </div>
+              ) : null}
+              <StockCandleChart
+                ref={chartRef}
+                candles={candles}
+                markers={markers}
+                focusDate={focusDate}
+              />
+            </div>
           ) : (
             <div className="flex h-[160px] flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-xs text-slate-400">
               <span>{chartError ?? "尚無日 K 資料"}</span>
-              <span>點「載入日 K」從 TWSE / TPEx 抓近 6 個月</span>
+              <span>點「載入日 K」從 TWSE / TPEx 抓近 {months} 個月</span>
             </div>
           )}
           {chartError && candles.length > 0 ? (
@@ -172,7 +211,6 @@ export function StockDetailModal({ holdings, selectedId, onClose }: Props) {
           ) : null}
         </div>
 
-        {/* 交易紀錄 — 點擊跳到圖上該日 */}
         <div>
           <div className="mb-1 text-xs font-bold text-slate-500">
             交易紀錄

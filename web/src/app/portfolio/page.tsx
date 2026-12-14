@@ -39,9 +39,14 @@ export default async function PortfolioPage() {
           <h1 className="text-2xl font-extrabold">投資組合</h1>
           <p className="mt-1 text-sm text-slate-500">點擊任一張股票卡片查看詳情</p>
         </div>
-        <Link href="/securities" className="btn min-h-9 px-3 text-sm">
-          股票主檔
-        </Link>
+        <div className="flex gap-2">
+          <Link href="/performance" className="btn btn-primary min-h-9 px-3 text-sm">
+            績效報表
+          </Link>
+          <Link href="/securities" className="btn min-h-9 px-3 text-sm">
+            股票主檔
+          </Link>
+        </div>
       </div>
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

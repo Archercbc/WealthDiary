@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
+import { AlertBell } from "@/components/alerts/AlertBell";
 
 const navLinks = [
   { href: "/", label: "總覽" },
   { href: "/portfolio", label: "投資組合" },
+  { href: "/performance", label: "績效" },
   { href: "/cash", label: "現金帳戶" },
   { href: "/activity", label: "歷史紀錄" },
 ];
@@ -116,6 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             <span className="font-extrabold lg:hidden">Archer&apos;s WD</span>
           </div>
+          <AlertBell />
         </header>
         <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">{children}</main>
       </div>

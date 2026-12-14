@@ -1,5 +1,6 @@
 import { listAccountsWithCash } from "@/services/accounts";
-import { listHoldings, sumMarketValue, sumUnrealizedPnl, getPriceHistoryMap, type Holding, type PricePoint } from "@/services/holdings";
+import { listHoldingsWithSecurities, sumMarketValue, sumUnrealizedPnl, getPriceHistoryMap, type Holding, type PricePoint } from "@/services/holdings";
+import { DEFAULT_MAX_SINGLE_WEIGHT } from "@/services/performance";
 import { getPriceStatus, type PriceStatus } from "@/services/prices";
 import { getDb } from "@/lib/db";
 import { toNumber } from "@/lib/money";
@@ -19,6 +20,8 @@ export type AccountCashShare = {
   share_of_cash: number; // 0–1；總現金為 0 時為 0
 };
 
+export type SelectOption = { id: string; label: string };
+
 export type DashboardSummary = {
   total_cash: number;
   total_equity_value: number;
@@ -31,6 +34,8 @@ export type DashboardSummary = {
   accounts_count: number;
   top_cash_account: AccountCashShare | null;
   accounts: AccountCashShare[];
+  account_options: SelectOption[];
+  security_options: SelectOption[];
   needs_reconciliation: boolean;
   alerts: ReconciliationAlert[];
   price_status: PriceStatus;
@@ -95,7 +100,9 @@ async function getMonthlyTrend() {
 
 function buildAlerts(
   totalCash: number,
-  monthlyTrend: Awaited<ReturnType<typeof getMonthlyTrend>>
+  monthlyTrend: Awaited<ReturnType<typeof getMonthlyTrend>>,
+  holdings: Holding[],
+  totalEquity: number
 ): ReconciliationAlert[] {
   const alerts: ReconciliationAlert[] = [];
 
@@ -115,25 +122,34 @@ function buildAlerts(
     });
   }
 
+  if (totalEquity > 0) {
+    for (const h of holdings) {
+      const w = h.market_value / totalEquity;
+      if (w > DEFAULT_MAX_SINGLE_WEIGHT) {
+        alerts.push({
+          level: "warn",
+          title: `${h.symbol} 占比偏高`,
+          text: `單一標的 ${(w * 100).toFixed(1)}%，超過 ${(DEFAULT_MAX_SINGLE_WEIGHT * 100).toFixed(0)}%。可到績效頁調整上限或檢視配置。`,
+        });
+      }
+    }
+  }
+
   return alerts;
 }
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const accounts = await listAccountsWithCash();
-  const holdings = await listHoldings();
+  const { holdings, securities } = await listHoldingsWithSecurities();
   const recentTrades = await getRecentTrades();
   const monthlyTrend = await getMonthlyTrend();
   const priceStatus = await getPriceStatus();
   const priceHistoryMap = await getPriceHistoryMap();
 
-  const [secCount] = await getDb()<{ count: string }[]>`
-    select count(*)::text as count from securities
-  `;
-
   const totalCash = accounts.reduce((s, a) => s + a.cash_balance, 0);
   const totalEquity = sumMarketValue(holdings);
   const totalAssets = totalCash + totalEquity;
-  const alerts = buildAlerts(totalCash, monthlyTrend);
+  const alerts = buildAlerts(totalCash, monthlyTrend, holdings, totalEquity);
 
   const accountShares: AccountCashShare[] = accounts
     .map((a) => ({
@@ -153,10 +169,15 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     cash_ratio: totalAssets > 0 ? totalCash / totalAssets : 0,
     equity_ratio: totalAssets > 0 ? totalEquity / totalAssets : 0,
     holdings_count: holdings.length,
-    securities_count: Number(secCount?.count ?? 0),
+    securities_count: securities.length,
     accounts_count: accounts.length,
     top_cash_account: accountShares[0] ?? null,
     accounts: accountShares,
+    account_options: accounts.map((a) => ({ id: a.id, label: a.name })),
+    security_options: securities.map((s) => ({
+      id: s.id,
+      label: `${s.symbol}${s.name ? ` ${s.name}` : ""}`,
+    })),
     needs_reconciliation: alerts.length > 0,
     alerts,
     price_status: priceStatus,

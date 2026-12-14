@@ -13,16 +13,19 @@ async function getSymbol(id: string): Promise<string | null> {
   return row?.symbol ?? null;
 }
 
-/** 圖表資料：K 棒 + 均線 + 買賣標記 */
+/** 圖表資料：K 棒 + 均線 + 買賣標記。支援 months / limit。 */
 export async function GET(req: Request, { params }: Params) {
   const { id } = await params;
-  const limit = Number(new URL(req.url).searchParams.get("limit") ?? 120);
+  const url = new URL(req.url);
+  const monthsRaw = Number(url.searchParams.get("months"));
+  const limitRaw = Number(url.searchParams.get("limit"));
+  const months = Number.isFinite(monthsRaw) && monthsRaw > 0 ? monthsRaw : undefined;
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined;
 
   try {
-    const [candles, markers] = await Promise.all([
-      getCandles(id, Number.isFinite(limit) ? limit : 120),
-      getTradeMarkers(id),
-    ]);
+    // 循序查詢，避免 pooler 對 Promise.all pipeline 卡住
+    const candles = await getCandles(id, { months, limit });
+    const markers = await getTradeMarkers(id);
     return NextResponse.json({ candles, markers }, { headers: JSON_HEADERS });
   } catch (e) {
     return NextResponse.json(

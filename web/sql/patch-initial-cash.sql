@@ -3,13 +3,13 @@
 -- 執行：npm run db:patch-cash
 
 update accounts set
-  initial_cash = 129943,
-  note = '期初餘額依交易回溯補登，涵蓋 0050 定期定額與光罩買入'
+  initial_cash = 119943.5,
+  note = '期初已調整，使目前現金餘額為 0'
 where id = '10000000-0000-4000-8000-000000000001';
 
 update accounts set
-  initial_cash = 131964,
-  note = '期初含 00929 轉入 40523；Notion 原欄位為空，已回溯補登'
+  initial_cash = 158893,
+  note = '期初已調整，使目前現金餘額對齊實際 26929'
 where id = '10000000-0000-4000-8000-000000000002';
 
 update accounts set

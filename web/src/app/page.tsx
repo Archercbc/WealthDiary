@@ -1,10 +1,9 @@
 import { getDashboardSummary } from "@/services/dashboard";
-import { listAccounts } from "@/services/accounts";
-import { listSecurities } from "@/services/securities";
 import { DashboardToolbar } from "@/components/dashboard/DashboardToolbar";
-import { DashboardCharts } from "@/components/dashboard/DashboardCharts";
+import { DeferredDashboardCharts } from "@/components/dashboard/DeferredDashboardCharts";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
 import { StockCardsWithDetail } from "@/components/dashboard/StockCardsWithDetail";
+import { LazyMount } from "@/components/ui/LazyMount";
 import { formatTwd, formatNumber } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import Link from "next/link";
@@ -53,30 +52,11 @@ export default async function DashboardPage() {
   // 各區塊獨立 fetch，任一失敗不影響整頁
   let summary: DashSummary | null = null;
   let summaryError: string | null = null;
-  let accountsOpts: { id: string; label: string }[] = [];
-  let securitiesOpts: { id: string; label: string }[] = [];
 
   try {
     summary = await getDashboardSummary();
   } catch (e) {
     summaryError = e instanceof Error ? e.message : "無法載入總覽資料";
-  }
-
-  try {
-    const accounts = await listAccounts();
-    accountsOpts = accounts.map((a) => ({ id: a.id, label: a.name }));
-  } catch {
-    /* 帳戶載入失敗不阻斷頁面 */
-  }
-
-  try {
-    const securities = await listSecurities();
-    securitiesOpts = securities.map((s) => ({
-      id: s.id,
-      label: `${s.symbol}${s.name ? ` ${s.name}` : ""}`,
-    }));
-  } catch {
-    /* 同上 */
   }
 
   // 全部失敗時仍顯示有用資訊
@@ -102,8 +82,8 @@ export default async function DashboardPage() {
         trendLabel={insight.trendLabel}
         trendUp={insight.trendUp}
         priceStatus={s.price_status}
-        accounts={accountsOpts}
-        securities={securitiesOpts}
+        accounts={s.account_options}
+        securities={s.security_options}
       />
 
       {/* 決策摘要卡片 */}
@@ -154,7 +134,7 @@ export default async function DashboardPage() {
       </section>
 
       {/* 圖表區 */}
-      <DashboardCharts
+      <DeferredDashboardCharts
         monthlyTrend={s.monthly_trend}
         holdings={s.holdings}
         accounts={s.accounts}
@@ -174,7 +154,9 @@ export default async function DashboardPage() {
               投資組合
             </Link>
           </div>
-          <StockCardsWithDetail holdings={s.holdings} priceHistory={s.price_history} />
+          <LazyMount minHeight={280}>
+            <StockCardsWithDetail holdings={s.holdings} priceHistory={s.price_history} />
+          </LazyMount>
         </section>
       )}
 

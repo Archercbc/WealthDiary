@@ -19,13 +19,15 @@ export type CreateCashFlowInput = {
   from_account_id?: string;
   to_account_id?: string;
   note?: string;
+  title?: string;
 };
 
-export async function listCashFlows(): Promise<CashFlow[]> {
+export async function listCashFlows(limit?: number): Promise<CashFlow[]> {
   const sql = getDb();
   return sql<CashFlow[]>`
     select * from cash_flows
     order by flow_date desc, created_at desc
+    ${limit != null ? sql`limit ${limit}` : sql``}
   `;
 }
 
@@ -44,10 +46,11 @@ export async function createCashFlow(input: CreateCashFlowInput): Promise<CashFl
   const sql = getDb();
   const [row] = await sql<CashFlow[]>`
     insert into cash_flows (
-      flow_date, flow_type, amount,
+      title, flow_date, flow_type, amount,
       from_account_id, to_account_id, note
     )
     values (
+      ${input.title ?? null},
       ${input.flow_date},
       ${input.flow_type},
       ${input.amount},
