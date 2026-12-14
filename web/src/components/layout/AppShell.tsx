@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { AlertBell } from "@/components/alerts/AlertBell";
+import { TopBarActions } from "@/components/layout/TopBarActions";
 
 const navLinks = [
   { href: "/", label: "總覽" },
@@ -116,9 +117,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
             </button>
-            <span className="font-extrabold lg:hidden">Archer&apos;s WD</span>
+            <span className="hidden font-extrabold sm:inline lg:hidden">Archer&apos;s WD</span>
           </div>
-          <AlertBell />
+          <div className="flex items-center gap-2">
+            <AlertBell />
+            {/* 全站最常用的三個動作固定在頂部，不再散落在各頁面內容區 */}
+            <TopBarActions />
+          </div>
         </header>
         <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">{children}</main>
       </div>

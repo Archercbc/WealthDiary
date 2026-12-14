@@ -126,3 +126,15 @@ export async function createTrade(input: CreateTradeInput): Promise<Trade> {
   return row;
 }
 
+/** 只改決策原因，不碰股數／價格，也不清掉日記（已結清持股編輯賣出理由用） */
+export async function updateTradeReason(id: string, reason: string | null): Promise<Trade> {
+  const sql = getDb();
+  const [row] = await sql<Trade[]>`
+    update trades
+    set reason = ${reason}, updated_at = now()
+    where id = ${id}
+    returning *
+  `;
+  if (!row) throw new Error("找不到這筆交易");
+  return row;
+}

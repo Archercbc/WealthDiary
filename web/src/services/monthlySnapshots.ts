@@ -80,10 +80,10 @@ async function computeEquityAsOf(asOf: string): Promise<number> {
     const q = toNumber(t.quantity);
     const prev = qtyBySec.get(t.security_id) ?? 0;
     if (t.side === "buy") qtyBySec.set(t.security_id, prev + q);
-    else qtyBySec.set(t.security_id, Math.max(0, prev - q));
+    else qtyBySec.set(t.security_id, prev - q);
   }
 
-  const securityIds = [...qtyBySec.entries()].filter(([, q]) => q > 0).map(([id]) => id);
+  const securityIds = [...qtyBySec.entries()].filter(([, q]) => q > 1e-6).map(([id]) => id);
   if (securityIds.length === 0) return 0;
 
   // 每檔取 asOf 當日或之前最近價格

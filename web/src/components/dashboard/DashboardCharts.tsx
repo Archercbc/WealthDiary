@@ -173,8 +173,9 @@ export function DashboardCharts({ monthlyTrend, holdings, accounts, totalCash, t
                   {formatTwd(totalCash)} · {(100 - equityPct).toFixed(1)}%
                 </strong>
               </div>
+              {/* ETF / 個股 已在「持股占比」面板呈現，這裡只留集中度 */}
               <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">
-                ETF {etfPct.toFixed(0)}% · 個股 {(100 - etfPct).toFixed(0)}% · 前三大集中 {concentration.toFixed(0)}%
+                前三大持股集中度 {concentration.toFixed(0)}%
               </div>
             </div>
           </div>
@@ -195,25 +196,28 @@ export function DashboardCharts({ monthlyTrend, holdings, accounts, totalCash, t
             </div>
           </div>
         </div>
-        <div className="grid gap-5 p-4 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
-          <ResponsiveContainer width="100%" height={160}>
-            <PieChart>
-              <Pie
-                data={accountPieData.length > 0 ? accountPieData : [{ name: "無", value: 1 }]}
-                cx="50%"
-                cy="50%"
-                innerRadius={35}
-                outerRadius={65}
-                paddingAngle={1}
-                dataKey="value"
-              >
-                {(accountPieData.length > 0 ? accountPieData : [{ name: "無", value: 1 }]).map((_, i) => (
-                  <Cell key={i} fill={accountPieData.length > 0 ? ACCOUNT_COLORS[i % ACCOUNT_COLORS.length] : "#e2e8f0"} />
-                ))}
-              </Pie>
-              <Tooltip content={<PieTooltipContent />} />
-            </PieChart>
-          </ResponsiveContainer>
+        <div className="grid gap-5 p-4 lg:grid-cols-[160px_minmax(0,1fr)] lg:items-center">
+          {/* 固定尺寸盒子：ResponsiveContainer 用 width="100%" 時窄螢幕會被拉成一大片空白 */}
+          <div className="mx-auto h-[160px] w-[160px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={accountPieData.length > 0 ? accountPieData : [{ name: "無", value: 1 }]}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={35}
+                  outerRadius={65}
+                  paddingAngle={1}
+                  dataKey="value"
+                >
+                  {(accountPieData.length > 0 ? accountPieData : [{ name: "無", value: 1 }]).map((_, i) => (
+                    <Cell key={i} fill={accountPieData.length > 0 ? ACCOUNT_COLORS[i % ACCOUNT_COLORS.length] : "#e2e8f0"} />
+                  ))}
+                </Pie>
+                <Tooltip content={<PieTooltipContent />} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
 
           <div className="grid gap-3">
             {sortedAccounts.map((a, i) => {

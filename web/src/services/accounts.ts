@@ -82,10 +82,10 @@ export type AccountWithCash = Account & { cash_balance: number };
 export async function listAccountsWithCash(): Promise<AccountWithCash[]> {
   const sql = getDb();
 
-  // 一次聚合所有帳戶的資金流與交易淨額，避免逐帳戶查詢。
+  // 資金流與交易淨額合併成單一聚合查詢，避免逐帳戶查詢也少一次往返。
   // 查詢刻意循序執行，理由同 listHoldings。
   const accounts = await listAccounts();
-  const flows = await sql<{ account_id: string; net: string }[]>`
+  const nets = await sql<{ account_id: string; net: string }[]>`
     select account_id, sum(net) as net from (
       select to_account_id as account_id, amount as net
       from cash_flows
@@ -94,17 +94,15 @@ export async function listAccountsWithCash(): Promise<AccountWithCash[]> {
       select from_account_id as account_id, -amount as net
       from cash_flows
       where flow_type in ('withdrawal', 'transfer') and from_account_id is not null
+      union all
+      select account_id, coalesce(cash_impact, 0) as net
+      from trade_amounts
     ) t
-    group by account_id
-  `;
-  const trades = await sql<{ account_id: string; net: string }[]>`
-    select account_id, coalesce(sum(cash_impact), 0) as net
-    from trade_amounts
     group by account_id
   `;
 
   const netByAccount = new Map<string, number>();
-  for (const row of [...flows, ...trades]) {
+  for (const row of nets) {
     netByAccount.set(row.account_id, (netByAccount.get(row.account_id) ?? 0) + Number(row.net));
   }
 
