@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/update-prices",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/noon-line",
+      "schedule": "0 4 * * 1-5"
     }
   ]
 }
