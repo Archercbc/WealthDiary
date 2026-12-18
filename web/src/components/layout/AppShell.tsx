@@ -12,6 +12,7 @@ const navLinks = [
   { href: "/portfolio", label: "投資組合" },
   { href: "/performance", label: "績效" },
   { href: "/cash", label: "現金帳戶" },
+  { href: "/ledger", label: "生活記帳" },
   { href: "/activity", label: "歷史紀錄" },
 ];
 

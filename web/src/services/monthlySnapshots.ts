@@ -27,7 +27,7 @@ function asOfDate(monthStartIso: string): string {
   return today < end ? today : end;
 }
 
-/** 截至 asOf 的總現金（期初 + 資金流 + 交易現金影響） */
+/** 截至 asOf 的總現金（期初 + 資金流 + 交易現金影響 + 生活記帳） */
 export async function computeCashAsOf(asOf: string): Promise<number> {
   const sql = getDb();
 
@@ -48,11 +48,18 @@ export async function computeCashAsOf(asOf: string): Promise<number> {
       select coalesce(sum(cash_impact), 0) as net
       from trade_amounts
       where trade_date <= ${asOf}
+    ),
+    -- 生活記帳：轉帳兩邊抵銷，信用卡花費不進總現金
+    ledger_net as (
+      select coalesce(sum(net), 0) as net
+      from ledger_cash_effects
+      where effect_date <= ${asOf}
     )
     select (
       (select coalesce(sum(initial_cash), 0) from account_base)
       + (select net from flow_net)
       + (select net from trade_net)
+      + (select net from ledger_net)
     )::text as cash
   `;
 
@@ -109,20 +116,29 @@ async function computeEquityAsOf(asOf: string): Promise<number> {
   return equity;
 }
 
-/** 該月淨入金 = 入金 − 提領（轉帳不計） */
+/** 該月淨入金 = 入金 − 提領（轉帳不計）；生活支出／收入視為提領／入金 */
 async function computeNetDeposit(monthStartIso: string): Promise<number> {
   const sql = getDb();
   const end = monthEnd(monthStartIso);
   const [row] = await sql<{ net: string }[]>`
-    select coalesce(sum(
-      case
-        when flow_type = 'deposit' then amount
-        when flow_type = 'withdrawal' then -amount
-        else 0
-      end
-    ), 0)::text as net
-    from cash_flows
-    where flow_date >= ${monthStartIso} and flow_date <= ${end}
+    select coalesce(sum(net), 0)::text as net
+    from (
+      select
+        case
+          when flow_type = 'deposit' then amount
+          when flow_type = 'withdrawal' then -amount
+          else 0
+        end as net
+      from cash_flows
+      where flow_date >= ${monthStartIso} and flow_date <= ${end}
+      union all
+      -- is_external：支出為負、收入為正，避免把生活花費算成投資虧損
+      select net
+      from ledger_cash_effects
+      where is_external
+        and effect_date >= ${monthStartIso}
+        and effect_date <= ${end}
+    ) t
   `;
   return toNumber(row?.net);
 }
