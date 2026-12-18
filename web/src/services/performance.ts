@@ -146,15 +146,24 @@ async function loadPricesAsOf(asOf: string, securityIds: string[]): Promise<Map<
 async function loadNetDeposit(from: string, to: string): Promise<number> {
   const sql = getDb();
   const [row] = await sql<{ net: string }[]>`
-    select coalesce(sum(
-      case
-        when flow_type = 'deposit' then amount
-        when flow_type = 'withdrawal' then -amount
-        else 0
-      end
-    ), 0)::text as net
-    from cash_flows
-    where flow_date >= ${from} and flow_date <= ${to}
+    select coalesce(sum(net), 0)::text as net
+    from (
+      select
+        case
+          when flow_type = 'deposit' then amount
+          when flow_type = 'withdrawal' then -amount
+          else 0
+        end as net
+      from cash_flows
+      where flow_date >= ${from} and flow_date <= ${to}
+      union all
+      -- 生活支出／收入計入淨入金（提領／入金），轉帳不計
+      select net
+      from ledger_cash_effects
+      where is_external
+        and effect_date >= ${from}
+        and effect_date <= ${to}
+    ) t
   `;
   return toNumber(row?.net);
 }

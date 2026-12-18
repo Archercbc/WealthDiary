@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { PriceUpdateButton } from "@/components/dashboard/PriceUpdateButton";
@@ -24,6 +24,9 @@ type FormOptions = {
  */
 export function TopBarActions() {
   const router = useRouter();
+  const pathname = usePathname();
+  // 記帳頁的主動作是「記一筆」，手機上不要再跟股票的三顆按鈕搶位置
+  const hideStockOnMobile = pathname.startsWith("/ledger");
   const [tradeOpen, setTradeOpen] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,7 +146,7 @@ export function TopBarActions() {
   return (
     <>
       {/* 手機版省略「新增」二字，否則三顆按鈕在窄螢幕會擠爆 header */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className={`${hideStockOnMobile ? "hidden lg:flex" : "flex"} shrink-0 items-center gap-2`}>
         <button className="btn btn-primary min-h-9 shrink-0 px-2.5 text-sm" type="button" onClick={openTrade}>
           {/* 兩個完整標籤互相切換，不要拆字：.btn 有 gap-2，拆成兩個項目中間會多出空隙 */}
           <span className="hidden sm:inline">新增交易</span>

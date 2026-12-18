@@ -10,6 +10,15 @@ export type Account = {
   opened_at: Date | null;
   initial_cash: string;
   note: string | null;
+  /** 記帳付款種類；純股票帳戶為 null */
+  pay_kind?: "cash" | "credit_card" | "bank" | "e_wallet" | null;
+  is_default_payment?: boolean;
+  statement_day?: number | null;
+  due_day?: number | null;
+  /** 股票交易／資金流下拉是否可選 */
+  use_for_stock?: boolean;
+  /** 生活記帳是否可選 */
+  use_for_ledger?: boolean;
 };
 
 export type CreateAccountInput = {
@@ -46,7 +55,7 @@ export async function createAccount(input: CreateAccountInput): Promise<Account>
   return row;
 }
 
-/** 帳戶現金 = 初始現金 + 資金流 + 交易現金影響 */
+/** 帳戶現金 = 初始現金 + 資金流 + 交易現金影響 + 生活記帳 */
 export async function getAccountCash(accountId: string): Promise<number> {
   const sql = getDb();
 
@@ -74,7 +83,19 @@ export async function getAccountCash(accountId: string): Promise<number> {
     where ta.account_id = ${accountId}
   `;
 
-  return Number(account.initial_cash) + Number(flows?.net ?? 0) + Number(trades?.net ?? 0);
+  // 生活記帳淨額。view 已排除信用卡（家人代繳，不影響餘額）
+  const [ledger] = await sql<{ net: string | null }[]>`
+    select coalesce(sum(net), 0) as net
+    from ledger_cash_effects
+    where account_id = ${accountId}
+  `;
+
+  return (
+    Number(account.initial_cash) +
+    Number(flows?.net ?? 0) +
+    Number(trades?.net ?? 0) +
+    Number(ledger?.net ?? 0)
+  );
 }
 
 export type AccountWithCash = Account & { cash_balance: number };
@@ -97,6 +118,11 @@ export async function listAccountsWithCash(): Promise<AccountWithCash[]> {
       union all
       select account_id, coalesce(cash_impact, 0) as net
       from trade_amounts
+      union all
+      -- 生活記帳對各帳戶的淨額（信用卡不在此 view）
+      select account_id, net
+      from ledger_cash_effects
+      where account_id is not null
     ) t
     group by account_id
   `;

@@ -18,7 +18,8 @@ export async function GET() {
 
     return NextResponse.json(
       {
-        accounts: accounts.map((a) => ({ id: a.id, name: a.name })),
+        // 股票交易／資金流只列股票帳戶，生活錢包與信用卡不混進來
+        accounts: accounts.filter((a) => a.use_for_stock).map((a) => ({ id: a.id, name: a.name })),
         securities: securities.map((s) => ({
           id: s.id,
           symbol: s.symbol,
