@@ -38,7 +38,7 @@ export default async function LedgerPage() {
       <div className="min-w-0 space-y-2 lg:space-y-5">
         <div>
           <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">記帳</h1>
-          <div className="mt-1 text-sm text-slate-500">今天還能花多少，記一筆只要項目加金額，例如「午餐 120」</div>
+          <div className="mt-1 text-sm text-slate-500">本月花費分成現金與刷卡。記一筆只要項目加金額，例如「午餐 120」</div>
         </div>
         {/* 只渲染一次。DOM 順序等於手機由上到下；桌面用欄列定位，預算卡跨列，避免把左欄撐開。 */}
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-5">

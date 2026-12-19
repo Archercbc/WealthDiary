@@ -107,7 +107,7 @@ export default async function HistoryPage({
         />
 
         <div className="flex max-w-full gap-3 overflow-x-auto text-sm font-bold text-slate-600">
-          <span className="shrink-0 tabular-nums">自付 {formatTwd(sum.spent)}</span>
+          <span className="shrink-0 tabular-nums">現金 {formatTwd(sum.spent)}</span>
           <span className="shrink-0 tabular-nums">刷卡 {formatTwd(sum.card)}</span>
           <span className="shrink-0 tabular-nums text-teal-800">收入 {formatTwd(sum.income)}</span>
           <span className="shrink-0 tabular-nums">未對帳 {sum.open}</span>

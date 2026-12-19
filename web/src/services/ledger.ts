@@ -73,13 +73,15 @@ export type LedgerSummary = {
   month: string;
   is_current_month: boolean;
   budget: number;
-  /** 自付支出：不含信用卡（家人代繳） */
+  /** 本月全部支出：現金加刷卡 */
   spent: number;
+  /** 非信用卡支出，含現金錢包 */
+  cash_spent: number;
   credit_card_spent: number;
   income: number;
-  /** 收入 − 自付支出 */
+  /** 收入 − 全部支出 */
   balance: number;
-  /** 預算 − 自付支出 */
+  /** 預算 − 全部支出。畫面不再用這個數字。 */
   remaining: number;
   days_left: number;
   daily_allowance: number;
@@ -1251,14 +1253,18 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
   const q = db();
   const [agg] = await q<{
     spent: number | string;
+    cash_spent: number | string;
     credit_card_spent: number | string;
     income: number | string;
     today_spent: number | string;
   }[]>`
     select
       coalesce(sum(t.amount) filter (
-        where t.direction = 'expense' and coalesce(a.pay_kind, '') <> 'credit_card'
+        where t.direction = 'expense'
       ), 0)::float8 as spent,
+      coalesce(sum(t.amount) filter (
+        where t.direction = 'expense' and coalesce(a.pay_kind, '') <> 'credit_card'
+      ), 0)::float8 as cash_spent,
       coalesce(sum(t.amount) filter (
         where t.direction = 'expense' and a.pay_kind = 'credit_card'
       ), 0)::float8 as credit_card_spent,
@@ -1306,6 +1312,7 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
   const pending = isCurrent ? await listPendingRecurring() : [];
 
   const spent = round2(Number(agg?.spent ?? 0));
+  const cashSpent = round2(Number(agg?.cash_spent ?? 0));
   const todaySpent = round2(Number(agg?.today_spent ?? 0));
   const spentBeforeToday = round2(spent - todaySpent);
   const income = round2(Number(agg?.income ?? 0));
@@ -1321,6 +1328,7 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
     is_current_month: isCurrent,
     budget,
     spent,
+    cash_spent: cashSpent,
     credit_card_spent: round2(Number(agg?.credit_card_spent ?? 0)),
     income,
     balance: round2(income - spent),

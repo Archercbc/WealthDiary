@@ -25,6 +25,10 @@ export default async function CashPage() {
 
   const sorted = [...accounts!].sort((a, b) => b.cash_balance - a.cash_balance);
   const totalCash = sorted.reduce((s, a) => s + a.cash_balance, 0);
+  // 現金錢包不拿來買股票，可投資現金只算股票帳戶
+  const investableCash = sorted
+    .filter((a) => a.use_for_stock !== false)
+    .reduce((s, a) => s + a.cash_balance, 0);
 
   return (
     <div className="space-y-5">
@@ -51,7 +55,7 @@ export default async function CashPage() {
         </div>
         <div className="metric">
           <div className="metric-label">可投資現金</div>
-          <div className="metric-value">{formatTwd(Math.max(totalCash, 0))}</div>
+          <div className="metric-value">{formatTwd(Math.max(investableCash, 0))}</div>
           <div className="metric-sub">負餘額不計入</div>
         </div>
       </section>

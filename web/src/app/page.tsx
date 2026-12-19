@@ -32,29 +32,16 @@ function buildInsight(s: DashSummary) {
 }
 
 function LedgerLifeCard({ summary }: { summary: LedgerSummary }) {
-  const hasBudget = summary.budget > 0;
-  const left = summary.today_budget - summary.today_spent;
-  const over = hasBudget && left < 0;
   return (
     <Link
       href="/ledger"
       className="rounded-xl border bg-white px-4 py-3 transition hover:shadow-md"
       style={{ borderColor: "var(--line)" }}
     >
-      <div className="text-xs font-bold text-slate-500">
-        {hasBudget ? (over ? "生活 · 今日超支" : "生活 · 今日可用") : "生活 · 本月支出"}
-      </div>
-      {hasBudget ? (
-        <div className={`mt-1 text-xl font-extrabold tabular-nums ${over ? "text-[var(--amber)]" : "text-slate-900"}`}>
-          {formatTwd(Math.abs(left))}
-        </div>
-      ) : (
-        <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">{formatTwd(summary.spent)}</div>
-      )}
+      <div className="text-xs font-bold text-slate-500">生活 · 本月花費</div>
+      <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">{formatTwd(summary.spent)}</div>
       <div className="mt-0.5 text-xs text-slate-500">
-        {hasBudget
-          ? `本月支出 ${formatTwd(summary.spent)} / 預算 ${formatTwd(summary.budget)}`
-          : "設定預算"}
+        現金 {formatTwd(summary.cash_spent)} · 刷卡 {formatTwd(summary.credit_card_spent)}
       </div>
     </Link>
   );
