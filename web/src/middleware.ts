@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 
 const PUBLIC_PATHS = ["/login", "/api/auth", "/api/cron"];
-const STATIC_PREFIXES = ["/_next", "/favicon.ico", "/icon.svg", "/icon", "/manifest.webmanifest"];
+const STATIC_PREFIXES = ["/_next", "/favicon.ico", "/icon.svg", "/icon", "/apple-icon", "/manifest.webmanifest"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
