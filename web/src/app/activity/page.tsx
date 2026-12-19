@@ -85,7 +85,7 @@ export default async function ActivityPage({
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-extrabold">歷史紀錄</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">歷史紀錄</h1>
         <p className="mt-1 text-sm text-slate-500">交易、已結清、日記、股利、資金流與月度快照</p>
       </div>
 

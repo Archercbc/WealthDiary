@@ -8,25 +8,48 @@ import { formatTwd } from "@/lib/money";
 
 const COLORS = ["#0f766e", "#4f46e5", "#b7791f", "#64748b", "#0ea5e9"];
 
-type Account = {
+const PAY_KINDS = [
+  { value: "cash", label: "現金" },
+  { value: "bank", label: "銀行" },
+  { value: "credit_card", label: "信用卡" },
+  { value: "e_wallet", label: "電子錢包" },
+] as const;
+
+type PayKind = (typeof PAY_KINDS)[number]["value"];
+
+export type CashAccount = {
   id: string;
   name: string;
   institution: string | null;
   account_type: string;
   cash_balance: number;
+  pay_kind?: PayKind | null;
+  is_default_payment?: boolean;
+  statement_day?: number | null;
+  due_day?: number | null;
+  use_for_stock?: boolean;
+  use_for_ledger?: boolean;
 };
 
 type Props = {
-  accounts: Account[];
+  accounts: CashAccount[];
   totalCash: number;
 };
 
+function payKindLabel(kind: PayKind | null | undefined) {
+  return PAY_KINDS.find((item) => item.value === kind)?.label ?? "";
+}
+
 export function CashAccountCards({ accounts, totalCash }: Props) {
   const router = useRouter();
-  const [selected, setSelected] = useState<Account | null>(null);
+  const [selected, setSelected] = useState<CashAccount | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forStock, setForStock] = useState(true);
+  const [forLedger, setForLedger] = useState(false);
+  const [payKind, setPayKind] = useState<PayKind>("bank");
+  const [isDefault, setIsDefault] = useState(false);
 
   const sorted = [...accounts].sort((a, b) => b.cash_balance - a.cash_balance);
   const positive = sorted.filter((a) => a.cash_balance > 0);
@@ -39,11 +62,21 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
     return { ...a, start, end: cursor, color: COLORS[i % COLORS.length] };
   });
 
+  function openAdd() {
+    setError(null);
+    setForStock(true);
+    setForLedger(false);
+    setPayKind("bank");
+    setIsDefault(false);
+    setAddOpen(true);
+  }
+
   async function submitAccount(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     const fd = new FormData(e.currentTarget);
+    const typed = String(fd.get("account_type") || "").trim();
     try {
       const res = await fetch("/api/accounts", {
         method: "POST",
@@ -51,9 +84,13 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
         body: JSON.stringify({
           name: fd.get("name"),
           institution: fd.get("institution") || undefined,
-          account_type: fd.get("account_type"),
+          account_type: typed || undefined,
           initial_cash: fd.get("initial_cash") || 0,
           note: fd.get("note") || undefined,
+          use_for_stock: forStock,
+          use_for_ledger: forLedger,
+          pay_kind: forLedger ? payKind : null,
+          is_default_payment: forLedger && isDefault,
         }),
       });
       const data = await res.json();
@@ -74,9 +111,9 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
           <div className="panel-head">
             <div>
               <h2 className="panel-title">帳戶餘額</h2>
-              <div className="panel-note">點擊查看資金流與交易</div>
+              <div className="panel-note">點擊設定用途與付款方式</div>
             </div>
-            <button type="button" className="btn min-h-9 px-3 text-sm" onClick={() => { setError(null); setAddOpen(true); }}>
+            <button type="button" className="btn min-h-11 px-3 text-sm lg:min-h-9" onClick={openAdd}>
               新增帳戶
             </button>
           </div>
@@ -89,13 +126,19 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
                   key={a.id}
                   type="button"
                   onClick={() => setSelected(a)}
-                  className="group rounded-xl border bg-white p-4 text-left transition hover:shadow-lg"
+                  className="group rounded-lg border bg-white p-4 text-left transition hover:shadow-lg"
                   style={{ borderColor: "var(--line)" }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-extrabold">{a.name}</div>
                       <div className="text-xs text-slate-500">{a.institution ?? "—"} · {a.account_type}</div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {a.use_for_stock !== false ? <span className="badge">股票</span> : <span className="badge">非股票</span>}
+                        {a.use_for_ledger ? <span className="badge">記帳</span> : <span className="badge">未記帳</span>}
+                        {a.is_default_payment ? <span className="badge badge-good">預設付款</span> : null}
+                        {a.pay_kind === "credit_card" ? <span className="badge badge-warn">信用卡（家人支付）</span> : null}
+                      </div>
                     </div>
                     <i className="mt-1 h-3 w-3 shrink-0 rounded" style={{ background: a.cash_balance > 0 ? color : "#cbd5e1" }} />
                   </div>
@@ -158,23 +201,64 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
         <form onSubmit={submitAccount} className="grid gap-3">
           <label className="grid gap-1 text-sm">
             <span className="font-bold text-slate-600">帳戶名稱</span>
-            <input name="name" required className="rounded-lg border px-3 py-2" />
+            <input name="name" required className="min-h-11 rounded-lg border px-3 py-2 text-base" />
           </label>
           <label className="grid gap-1 text-sm">
             <span className="font-bold text-slate-600">金融機構</span>
-            <input name="institution" className="rounded-lg border px-3 py-2" />
+            <input name="institution" className="min-h-11 rounded-lg border px-3 py-2 text-base" />
           </label>
           <label className="grid gap-1 text-sm">
-            <span className="font-bold text-slate-600">帳戶類別</span>
-            <input name="account_type" required placeholder="股票交割戶 / 薪水戶 / ..." className="rounded-lg border px-3 py-2" />
+            <span className="font-bold text-slate-600">帳戶類別（選填）</span>
+            <input
+              name="account_type"
+              placeholder={forLedger ? payKindLabel(payKind) : "股票交割戶"}
+              className="min-h-11 rounded-lg border px-3 py-2 text-base"
+            />
           </label>
           <label className="grid gap-1 text-sm">
             <span className="font-bold text-slate-600">期初現金</span>
-            <input name="initial_cash" type="number" step="1" defaultValue={0} className="rounded-lg border px-3 py-2" />
+            <input name="initial_cash" type="number" step="1" defaultValue={0} className="min-h-11 rounded-lg border px-3 py-2 text-base" />
           </label>
-          <input name="note" placeholder="備註（選填）" className="rounded-lg border px-3 py-2" />
-          {error ? <p className="text-sm text-red-700">{error}</p> : null}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <div className="grid gap-1">
+            <span className="text-sm font-bold text-slate-600">用途</span>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className={`btn min-h-11 ${forStock ? "btn-primary" : ""}`} onClick={() => setForStock((v) => !v)}>
+                股票
+              </button>
+              <button type="button" className={`btn min-h-11 ${forLedger ? "btn-primary" : ""}`} onClick={() => setForLedger((v) => !v)}>
+                生活記帳
+              </button>
+            </div>
+          </div>
+          {forLedger ? (
+            <>
+              <div className="grid gap-1">
+                <span className="text-sm font-bold text-slate-600">付款方式</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAY_KINDS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      className={`btn min-h-11 px-2 text-sm ${payKind === item.value ? "btn-primary" : ""}`}
+                      onClick={() => setPayKind(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                {payKind === "credit_card" ? (
+                  <span className="text-xs text-slate-500">家人支付，只記金額不扣餘額</span>
+                ) : null}
+              </div>
+              <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
+                <input type="checkbox" className="h-5 w-5" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
+                設為預設付款
+              </label>
+            </>
+          ) : null}
+          <input name="note" placeholder="備註（選填）" className="min-h-11 rounded-lg border px-3 py-2 text-base" />
+          {error ? <div className="text-sm text-red-700">{error}</div> : null}
+          <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
             {busy ? "儲存中..." : "儲存帳戶"}
           </button>
         </form>

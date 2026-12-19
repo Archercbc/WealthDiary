@@ -107,7 +107,7 @@ export function LedgerAlerts({
         </div>
       ))}
 
-      {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
+      {error ? <div className="text-sm font-bold text-red-700">{error}</div> : null}
     </section>
   );
 }

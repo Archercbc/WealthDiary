@@ -20,7 +20,7 @@ export default async function PortfolioPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-extrabold">投資組合</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">投資組合</h1>
         <p className="text-amber-700">{error}</p>
       </div>
     );
@@ -39,7 +39,7 @@ export default async function PortfolioPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold">投資組合</h1>
+          <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">投資組合</h1>
           <p className="mt-1 text-sm text-slate-500">點擊任一張股票卡片查看詳情</p>
         </div>
         <div className="flex gap-2">

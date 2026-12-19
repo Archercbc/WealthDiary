@@ -17,7 +17,7 @@ export default async function CashPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-extrabold">現金帳戶</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">現金帳戶</h1>
         <p className="text-amber-700">{error}</p>
       </div>
     );
@@ -30,9 +30,9 @@ export default async function CashPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold">現金帳戶</h1>
+          <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">現金帳戶</h1>
           <p className="mt-1 text-sm text-slate-500">
-            點擊帳戶卡片查看資金流與交易紀錄
+            點擊帳戶卡片可設定用途與付款方式
           </p>
         </div>
 {/* 管理帳戶已整合在下方帳戶卡片區的「新增帳戶」modal */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LedgerAccount, LedgerDirection, LedgerTemplate, PayKind } from "@/services/ledger";
@@ -15,12 +15,21 @@ type Props = {
   templates: LedgerTemplate[];
   defaultAccountId: string | null;
   today: string;
+  /** 放在 modal 裡時不要再包一層 panel */
+  embedded?: boolean;
+  onSaved?: () => void;
+  /** modal 開啟且資料就緒後，把焦點放到輸入框 */
+  autoFocus?: boolean;
 };
 
 function chipClass(active: boolean) {
   return `inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-bold ${
-    active ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-white text-slate-700"
+    active ? "border-teal-700 bg-teal-700 text-white" : "bg-white text-slate-700"
   }`;
+}
+
+function segClass(active: boolean) {
+  return `btn min-h-11 px-3 text-sm ${active ? "btn-primary" : ""}`;
 }
 
 function payLabel(kind: PayKind | null, name: string) {
@@ -109,7 +118,7 @@ function pickAccountId(accounts: LedgerAccount[], preferred: string | null) {
 /**
  * 兩秒記一筆：模板只填表。有品項沒金額時，旁邊用數字鍵盤補金額。
  */
-export function QuickEntry({ accounts, templates, defaultAccountId, today }: Props) {
+export function QuickEntry({ accounts, templates, defaultAccountId, today, embedded, onSaved, autoFocus }: Props) {
   const router = useRouter();
   const toast = useLedgerToast();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -135,6 +144,13 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
   const [extraTags, setExtraTags] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    // 等 modal 掛上後再聚焦，避免焦點停在 BODY
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [autoFocus]);
 
   const accountOpts = accounts.map((account) => ({
     id: account.id,
@@ -298,6 +314,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
       const title = parsed?.title || effectiveCategory;
       if (id) toast.show({ id, label: `已記下 ${title} ${formatTwd(amount)}` });
       resetAfterSave();
+      onSaved?.();
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "記帳失敗");
@@ -316,17 +333,23 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
   if (memo.trim()) moreBits.push(memo.trim());
   if (tags.length) moreBits.push(tags.map((tag) => `#${tag}`).join(" "));
 
-  return (
-    <section className="panel min-w-0 p-3 lg:p-4">
+  const body = (
+    <>
       <div className="relative mb-2 min-w-0">
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {templates.map((template) => (
-            <button key={template.id} type="button" className={chipClass(templateId === template.id)} onClick={() => applyTemplate(template)}>
+            <button
+              key={template.id}
+              type="button"
+              className={chipClass(templateId === template.id)}
+              style={{ borderColor: templateId === template.id ? undefined : "var(--line)" }}
+              onClick={() => applyTemplate(template)}
+            >
               {template.name}
               {template.amount != null ? <span className="tabular-nums">{template.amount}</span> : null}
             </button>
           ))}
-          <Link href="/ledger/settings#templates" className={chipClass(false)}>
+          <Link href="/ledger/settings#templates" className={chipClass(false)} style={{ borderColor: "var(--line)" }}>
             ＋
           </Link>
         </div>
@@ -389,7 +412,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
 
         {accounts.length === 0 ? (
           <div className="grid gap-2">
-            <Link href="/ledger/settings" className="btn btn-primary min-h-11">
+            <Link href="/cash" className="btn btn-primary min-h-11">
               先建立付款方式
             </Link>
             <div className="grid grid-cols-2 gap-2">
@@ -403,7 +426,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <button type="button" className={chipClass(accountsOpen)} aria-expanded={accountsOpen} onClick={() => setAccountsOpen((open) => !open)}>
+            <button type="button" className={`${segClass(accountsOpen)} max-w-[46%] truncate`} aria-expanded={accountsOpen} onClick={() => setAccountsOpen((open) => !open)}>
               <PayIcon kind={account?.pay_kind ?? null} />
               {account ? payLabel(account.pay_kind, account.name) : accounts[0].name}
             </button>
@@ -419,7 +442,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
               <button
                 key={item.id}
                 type="button"
-                className={chipClass(item.id === effectiveAccountId)}
+                className={segClass(item.id === effectiveAccountId)}
                 onClick={() => {
                   setAccountId(item.id);
                   setAccountLocked(true);
@@ -448,7 +471,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
 
         <button
           type="button"
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-800"
+          className="btn min-h-11 justify-start px-3 text-sm"
           aria-expanded={moreOpen}
           onClick={() => setMoreOpen((open) => !open)}
         >
@@ -465,7 +488,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
               日期
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1 rounded-lg border p-1" style={{ borderColor: "var(--line)" }}>
               {(
                 [
                   ["expense", "支出"],
@@ -476,7 +499,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
                 <button
                   key={value}
                   type="button"
-                  className={chipClass(effectiveDirection === value)}
+                  className={segClass(effectiveDirection === value)}
                   onClick={() => {
                     setDirection(value);
                     setDirectionLocked(true);
@@ -493,7 +516,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
                 <button
                   key={item}
                   type="button"
-                  className={chipClass(effectiveCategory === item)}
+                  className={segClass(effectiveCategory === item)}
                   onClick={() => {
                     setCategory(item);
                     setCategoryLocked(true);
@@ -508,7 +531,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
                 {accounts
                   .filter((item) => item.id !== effectiveAccountId)
                   .map((item) => (
-                    <button key={item.id} type="button" className={chipClass(toAccountId === item.id)} onClick={() => setToAccountId(item.id)}>
+                    <button key={item.id} type="button" className={segClass(toAccountId === item.id)} onClick={() => setToAccountId(item.id)}>
                       {item.name}
                     </button>
                   ))}
@@ -519,8 +542,11 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today }: Pro
           </div>
         ) : null}
 
-        {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
+        {error ? <div className="text-sm font-bold text-red-700">{error}</div> : null}
       </form>
-    </section>
+    </>
   );
+
+  if (embedded) return <div className="min-w-0">{body}</div>;
+  return <section className="panel min-w-0 p-3 lg:p-4">{body}</section>;
 }

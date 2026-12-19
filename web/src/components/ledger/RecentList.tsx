@@ -254,7 +254,7 @@ export function RecentList({
         </div>
       ) : null}
 
-      {error ? <p className="px-4 pt-3 text-sm font-bold text-red-700">{error}</p> : null}
+      {error ? <div className="px-4 pt-3 text-sm font-bold text-red-700">{error}</div> : null}
 
       {transactions.length === 0 ? (
         <div className="p-4 text-sm text-slate-500">{selectable ? "沒有符合的紀錄" : "尚無紀錄"}</div>
@@ -521,7 +521,7 @@ function EditDialog({
           </label>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-1 rounded-lg border p-1" style={{ borderColor: "var(--line)" }}>
           {(
             [
               ["expense", "支出"],
@@ -532,9 +532,7 @@ function EditDialog({
             <button
               key={value}
               type="button"
-              className={`min-h-11 rounded-full border text-sm font-bold ${
-                direction === value ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-white"
-              }`}
+              className={`btn min-h-11 text-sm ${direction === value ? "btn-primary" : ""}`}
               onClick={() => {
                 setDirection(value);
                 if (value === "income" && !(INCOME_CATEGORIES as readonly string[]).includes(category)) {
@@ -555,9 +553,7 @@ function EditDialog({
             <button
               key={item}
               type="button"
-              className={`min-h-11 rounded-full border px-3 text-sm font-bold ${
-                category === item ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-white"
-              }`}
+              className={`btn min-h-11 px-3 text-sm ${category === item ? "btn-primary" : ""}`}
               onClick={() => setCategory(item)}
             >
               {item}
@@ -619,7 +615,7 @@ function EditDialog({
           已對帳
         </label>
 
-        {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
+        {error ? <div className="text-sm font-bold text-red-700">{error}</div> : null}
 
         <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
           {busy ? "儲存中..." : "儲存"}
