@@ -27,7 +27,7 @@ function asOfDate(monthStartIso: string): string {
   return today < end ? today : end;
 }
 
-/** 截至 asOf 的總現金（期初 + 資金流 + 交易現金影響 + 生活記帳） */
+/** 截至 asOf 我的總現金（期初 + 資金流 + 交易現金影響 + 生活記帳 − 共用人份額） */
 export async function computeCashAsOf(asOf: string): Promise<number> {
   const sql = getDb();
 
@@ -54,12 +54,19 @@ export async function computeCashAsOf(asOf: string): Promise<number> {
       select coalesce(sum(net), 0) as net
       from ledger_cash_effects
       where effect_date <= ${asOf}
+    ),
+    -- 共用帳戶裡共用人的錢不算我的資產
+    shared_net as (
+      select
+        (select coalesce(sum(shared_initial), 0) from accounts)
+        + (select coalesce(sum(net), 0) from shared_owner_effects where effect_date <= ${asOf}) as net
     )
     select (
       (select coalesce(sum(initial_cash), 0) from account_base)
       + (select net from flow_net)
       + (select net from trade_net)
       + (select net from ledger_net)
+      - (select net from shared_net)
     )::text as cash
   `;
 
@@ -137,6 +144,12 @@ async function computeNetDeposit(monthStartIso: string): Promise<number> {
       from ledger_cash_effects
       where is_external
         and effect_date >= ${monthStartIso}
+        and effect_date <= ${end}
+      union all
+      -- 共用人（如媽媽）的錢不是我的入金：媽媽的入出金扣掉，媽媽轉給我的零用錢算我的入金
+      select -net
+      from shared_owner_effects
+      where effect_date >= ${monthStartIso}
         and effect_date <= ${end}
     ) t
   `;

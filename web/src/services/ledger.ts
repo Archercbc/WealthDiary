@@ -13,6 +13,8 @@ export type LedgerAccount = {
   due_day: number | null;
   use_for_stock: boolean;
   use_for_ledger: boolean;
+  /** 共用人名稱（如「媽媽」）；null 代表帳戶只屬於我 */
+  shared_with: string | null;
 };
 
 export type LedgerTransaction = {
@@ -31,6 +33,8 @@ export type LedgerTransaction = {
   tags: string[];
   recurring_rule_id: string | null;
   is_reconciled: boolean;
+  /** 轉帳的轉出端從共用人的份額扣（如媽媽從共同戶轉零用錢給我） */
+  from_shared_owner: boolean;
   created_at: string;
 };
 
@@ -73,13 +77,15 @@ export type LedgerSummary = {
   month: string;
   is_current_month: boolean;
   budget: number;
-  /** 自付支出：不含信用卡（家人代繳） */
+  /** 本月全部支出：現金加刷卡 */
   spent: number;
+  /** 非信用卡支出，含現金錢包 */
+  cash_spent: number;
   credit_card_spent: number;
   income: number;
-  /** 收入 − 自付支出 */
+  /** 收入 − 全部支出 */
   balance: number;
-  /** 預算 − 自付支出 */
+  /** 預算 − 全部支出。畫面不再用這個數字。 */
   remaining: number;
   days_left: number;
   daily_allowance: number;
@@ -121,6 +127,8 @@ export type TransactionInput = {
   memo?: string | null;
   tags?: string[];
   template_id?: string;
+  /** 只用於轉帳；沒給時，從共用帳戶轉出預設為 true */
+  from_shared_owner?: boolean;
 };
 
 /** API 用的預期錯誤；路由依 status 回 400／404。 */
@@ -332,6 +340,7 @@ type AccountRow = {
   due_day: number | null;
   use_for_stock: boolean;
   use_for_ledger: boolean;
+  shared_with: string | null;
 };
 
 function mapAccount(row: AccountRow): LedgerAccount {
@@ -345,6 +354,7 @@ function mapAccount(row: AccountRow): LedgerAccount {
     due_day: row.due_day == null ? null : Number(row.due_day),
     use_for_stock: row.use_for_stock === true,
     use_for_ledger: row.use_for_ledger === true,
+    shared_with: row.shared_with ?? null,
   };
 }
 
@@ -364,6 +374,7 @@ type TxRow = {
   tags: string[] | null;
   recurring_rule_id: string | null;
   is_reconciled: boolean;
+  from_shared_owner: boolean;
   created_at: string;
 };
 
@@ -387,6 +398,7 @@ function mapTx(row: TxRow): LedgerTransaction {
     tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
     recurring_rule_id: row.recurring_rule_id,
     is_reconciled: row.is_reconciled === true,
+    from_shared_owner: row.from_shared_owner === true,
     created_at: row.created_at,
   };
 }
@@ -409,6 +421,7 @@ function txColumns(q: AnySql) {
     t.tags,
     t.recurring_rule_id,
     t.is_reconciled,
+    t.from_shared_owner,
     to_char(t.created_at at time zone 'Asia/Taipei', 'YYYY-MM-DD"T"HH24:MI:SS') as created_at
   `;
 }
@@ -543,7 +556,7 @@ export async function listLedgerAccounts(opts?: { ledgerOnly?: boolean }): Promi
   const q = db();
   // ledgerOnly 為 false 時後段為 true，等於不過濾
   const rows = await q<AccountRow[]>`
-    select id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger
+    select id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger, shared_with
     from accounts
     where use_for_ledger or ${!opts?.ledgerOnly}
     order by is_default_payment desc, name asc
@@ -586,7 +599,7 @@ export async function createLedgerAccount(input: {
           ${payKind}, ${isDefault}, ${statementDay}, ${dueDay},
           ${useForStock}, ${useForLedger}
         )
-        returning id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger
+        returning id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger, shared_with
       `;
       if (!row) throw new LedgerHttpError(500, "建立帳戶失敗");
       return mapAccount(row);
@@ -645,7 +658,7 @@ export async function updateLedgerAccount(
         update accounts
         set ${setCols(q, obj, keys)}, updated_at = now()
         where id = ${id}
-        returning id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger
+        returning id, name, pay_kind, is_default_payment, statement_day, due_day, use_for_stock, use_for_ledger, shared_with
       `;
       if (!row) throw new LedgerHttpError(404, "找不到帳戶");
       return mapAccount(row);
@@ -712,12 +725,27 @@ export async function listLedgerTransactions(filter?: TransactionFilter): Promis
 }
 
 /** 記帳交易只能掛在已啟用記帳的帳戶上。 */
-async function assertLedgerAccount(id: string): Promise<void> {
-  const [row] = await db()<{ use_for_ledger: boolean }[]>`
-    select use_for_ledger from accounts where id = ${id}
+async function assertLedgerAccount(id: string): Promise<{ shared_with: string | null }> {
+  const [row] = await db()<{ use_for_ledger: boolean; shared_with: string | null }[]>`
+    select use_for_ledger, shared_with from accounts where id = ${id}
   `;
   if (!row) throw new LedgerHttpError(400, "找不到這個帳戶");
   if (row.use_for_ledger !== true) throw new LedgerHttpError(400, "此帳戶尚未啟用記帳，請先到「現金帳戶」開啟");
+  return { shared_with: row.shared_with ?? null };
+}
+
+/** 從共用人份額轉出只適用於轉帳，且轉出帳戶必須有共用人。沒指定時，從共用帳戶轉出預設為 true。 */
+function resolveFromSharedOwner(
+  value: unknown,
+  direction: LedgerDirection,
+  accountSharedWith: string | null
+): boolean {
+  if (value === undefined || value === null) return direction === "transfer" && accountSharedWith != null;
+  const flag = assertBool(value, "從共用人份額轉出");
+  if (!flag) return false;
+  if (direction !== "transfer") throw new LedgerHttpError(400, "只有轉帳可以從共用人的份額轉出");
+  if (accountSharedWith == null) throw new LedgerHttpError(400, "轉出帳戶沒有設定共用人");
+  return true;
 }
 
 export async function createLedgerTransaction(input: TransactionInput): Promise<LedgerTransaction> {
@@ -728,12 +756,14 @@ export async function createLedgerTransaction(input: TransactionInput): Promise<
   assertIsoDate(transactionDate, "日期");
 
   let accountId = emptyToUuid(input?.account_id, "帳戶");
+  let accountSharedWith: string | null = null;
   if (accountId) {
-    await assertLedgerAccount(accountId);
+    accountSharedWith = (await assertLedgerAccount(accountId)).shared_with;
   } else {
     accountId = await getDefaultPaymentAccountId();
     // 沒有指定帳戶、也沒有任何記帳帳戶可當預設時，不寫入 account_id 為 null 的交易
     if (!accountId) throw new LedgerHttpError(400, "請先在「設定」建立或啟用一個記帳付款帳戶");
+    accountSharedWith = (await assertLedgerAccount(accountId)).shared_with;
   }
   const toAccountId = emptyToUuid(input?.to_account_id, "轉入帳戶");
   if (toAccountId) await assertLedgerAccount(toAccountId);
@@ -741,6 +771,7 @@ export async function createLedgerTransaction(input: TransactionInput): Promise<
     if (!accountId || !toAccountId) throw new LedgerHttpError(400, "轉帳需要轉出與轉入帳戶");
     if (accountId === toAccountId) throw new LedgerHttpError(400, "轉出與轉入帳戶不能相同");
   }
+  const fromSharedOwner = resolveFromSharedOwner(input?.from_shared_owner, direction, accountSharedWith);
 
   const title = optionalText(input?.title);
   const category = input?.category?.trim() || inferCategory(title ?? "");
@@ -756,10 +787,10 @@ export async function createLedgerTransaction(input: TransactionInput): Promise<
       const [row] = await q<{ id: string }[]>`
         insert into ledger_transactions (
           title, amount, direction, transaction_date, category,
-          account_id, to_account_id, memo, tags, source
+          account_id, to_account_id, memo, tags, from_shared_owner, source
         ) values (
           ${title}, ${amount}, ${direction}, ${transactionDate}, ${category},
-          ${accountId}, ${toAccountId}, ${memo}, ${q.array(tags, 25)}::text[], 'manual'
+          ${accountId}, ${toAccountId}, ${memo}, ${q.array(tags, 25)}::text[], ${fromSharedOwner}, 'manual'
         )
         returning id
       `;
@@ -811,6 +842,7 @@ export async function updateLedgerTransaction(
   if (patch.memo !== undefined) put("memo", optionalText(patch.memo));
   if (patch.tags !== undefined) tags = normalizeTags(patch.tags);
   if (patch.is_reconciled !== undefined) put("is_reconciled", assertBool(patch.is_reconciled, "對帳狀態"));
+  if (patch.from_shared_owner !== undefined) put("from_shared_owner", assertBool(patch.from_shared_owner, "從共用人份額轉出"));
   if (keys.length === 0 && tags === undefined) throw new LedgerHttpError(400, "沒有可更新的欄位");
 
   const direction = (patch.direction ?? current.direction) as LedgerDirection;
@@ -819,6 +851,16 @@ export async function updateLedgerTransaction(
   if (direction === "transfer") {
     if (!accountId || !toAccountId) throw new LedgerHttpError(400, "轉帳需要轉出與轉入帳戶");
     if (accountId === toAccountId) throw new LedgerHttpError(400, "轉出與轉入帳戶不能相同");
+  }
+  // 改成非轉帳或換成沒有共用人的帳戶時，自動取消「從共用人份額轉出」
+  const wantShared = patch.from_shared_owner ?? current.from_shared_owner;
+  if (wantShared) {
+    const sharedWith = accountId ? (await assertLedgerAccount(accountId)).shared_with : null;
+    const ok = direction === "transfer" && sharedWith != null;
+    if (!ok && patch.from_shared_owner === true) {
+      throw new LedgerHttpError(400, "只有從共用帳戶轉出的轉帳，才能從共用人的份額扣");
+    }
+    if (!ok) put("from_shared_owner", false);
   }
 
   return runDb(async () => {
@@ -1251,18 +1293,25 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
   const q = db();
   const [agg] = await q<{
     spent: number | string;
+    cash_spent: number | string;
     credit_card_spent: number | string;
     income: number | string;
     today_spent: number | string;
   }[]>`
     select
       coalesce(sum(t.amount) filter (
-        where t.direction = 'expense' and coalesce(a.pay_kind, '') <> 'credit_card'
+        where t.direction = 'expense'
       ), 0)::float8 as spent,
+      coalesce(sum(t.amount) filter (
+        where t.direction = 'expense' and coalesce(a.pay_kind, '') <> 'credit_card'
+      ), 0)::float8 as cash_spent,
       coalesce(sum(t.amount) filter (
         where t.direction = 'expense' and a.pay_kind = 'credit_card'
       ), 0)::float8 as credit_card_spent,
-      coalesce(sum(t.amount) filter (where t.direction = 'income'), 0)::float8 as income,
+      -- 共用人（如媽媽）從共同戶轉給我的錢，對我來說是收入
+      coalesce(sum(t.amount) filter (
+        where t.direction = 'income' or (t.direction = 'transfer' and t.from_shared_owner)
+      ), 0)::float8 as income,
       coalesce(sum(t.amount) filter (
         where t.direction = 'expense'
           and coalesce(a.pay_kind, '') <> 'credit_card'
@@ -1306,6 +1355,7 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
   const pending = isCurrent ? await listPendingRecurring() : [];
 
   const spent = round2(Number(agg?.spent ?? 0));
+  const cashSpent = round2(Number(agg?.cash_spent ?? 0));
   const todaySpent = round2(Number(agg?.today_spent ?? 0));
   const spentBeforeToday = round2(spent - todaySpent);
   const income = round2(Number(agg?.income ?? 0));
@@ -1321,6 +1371,7 @@ export async function getLedgerSummary(month?: string): Promise<LedgerSummary> {
     is_current_month: isCurrent,
     budget,
     spent,
+    cash_spent: cashSpent,
     credit_card_spent: round2(Number(agg?.credit_card_spent ?? 0)),
     income,
     balance: round2(income - spent),

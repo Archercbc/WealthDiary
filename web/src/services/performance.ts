@@ -163,6 +163,12 @@ async function loadNetDeposit(from: string, to: string): Promise<number> {
       where is_external
         and effect_date >= ${from}
         and effect_date <= ${to}
+      union all
+      -- 共用人的入出金不算我的；共用人轉給我的錢算我的入金
+      select -net
+      from shared_owner_effects
+      where effect_date >= ${from}
+        and effect_date <= ${to}
     ) t
   `;
   return toNumber(row?.net);

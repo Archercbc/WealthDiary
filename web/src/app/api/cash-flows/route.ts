@@ -20,6 +20,7 @@ export async function POST(req: Request) {
       from_account_id: body.from_account_id ? String(body.from_account_id) : undefined,
       to_account_id: body.to_account_id ? String(body.to_account_id) : undefined,
       note: body.note ? String(body.note) : undefined,
+      for_shared_owner: body.for_shared_owner === true,
     });
     return jsonUtf8({ ok: true, cash_flow: row });
   } catch (e) {

@@ -16,6 +16,8 @@ export type CashFlowItem = {
   title: string | null;
   from_account_name: string | null;
   to_account_name: string | null;
+  /** 共用帳戶裡共用人（如媽媽）的錢：不算進我的入金／提領 */
+  for_shared_owner?: boolean;
 };
 
 const RANGES = [
@@ -68,7 +70,11 @@ function FlowRow({ f }: { f: CashFlowItem }) {
           {f.note ? ` · ${f.note}` : f.title ? ` · ${f.title}` : ""}
         </div>
       </div>
-      <div className="shrink-0 font-bold tabular-nums">{formatTwd(f.amount)}</div>
+      <div className="shrink-0 font-bold tabular-nums">
+        {/* 共用人清單混著入金與提領，用正負號區分 */}
+        {f.for_shared_owner ? (f.flow_type === "deposit" ? "+" : f.flow_type === "withdrawal" ? "−" : "") : ""}
+        {formatTwd(f.amount)}
+      </div>
     </div>
   );
 }
@@ -86,9 +92,13 @@ export function CashFlowBoard({ flows }: { flows: CashFlowItem[] }) {
     return flows.filter((f) => f.flow_date >= iso);
   }, [flows, range]);
 
-  const deposit = filtered.filter((f) => f.flow_type === "deposit");
-  const withdrawal = filtered.filter((f) => f.flow_type === "withdrawal");
-  const transfer = filtered.filter((f) => f.flow_type === "transfer");
+  // 共用人的資金流另外列，不進我的入金／提領合計與圖表
+  const shared = filtered.filter((f) => f.for_shared_owner);
+  const mine = useMemo(() => filtered.filter((f) => !f.for_shared_owner), [filtered]);
+
+  const deposit = mine.filter((f) => f.flow_type === "deposit");
+  const withdrawal = mine.filter((f) => f.flow_type === "withdrawal");
+  const transfer = mine.filter((f) => f.flow_type === "transfer");
 
   const sum = (list: CashFlowItem[]) => list.reduce((s, f) => s + toNumber(f.amount), 0);
   const inTotal = sum(deposit);
@@ -97,7 +107,7 @@ export function CashFlowBoard({ flows }: { flows: CashFlowItem[] }) {
 
   const chartData = useMemo(() => {
     const map = new Map<string, { name: string; 入金: number; 提領: number; 轉帳: number }>();
-    for (const f of filtered) {
+    for (const f of mine) {
       const name = formatMonthLabel(f.flow_date);
       const row = map.get(name) ?? { name, 入金: 0, 提領: 0, 轉帳: 0 };
       const n = toNumber(f.amount);
@@ -107,7 +117,7 @@ export function CashFlowBoard({ flows }: { flows: CashFlowItem[] }) {
       map.set(name, row);
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [filtered]);
+  }, [mine]);
 
   return (
     <div className="space-y-4">
@@ -175,6 +185,20 @@ export function CashFlowBoard({ flows }: { flows: CashFlowItem[] }) {
           {transfer.length === 0 ? <p className="text-xs text-slate-400">無</p> : transfer.map((f) => <FlowRow key={f.id} f={f} />)}
         </section>
       </div>
+
+      {shared.length > 0 ? (
+        <details className="border-t border-slate-100 px-4 py-3">
+          <summary className="cursor-pointer text-sm font-extrabold">
+            共用人的資金流 {shared.length} 筆
+            <span className="ml-2 text-xs font-normal text-slate-500">不計入上方入金／提領，也不算我的資產</span>
+          </summary>
+          <div className="mt-2">
+            {shared.map((f) => (
+              <FlowRow key={f.id} f={f} />
+            ))}
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }
