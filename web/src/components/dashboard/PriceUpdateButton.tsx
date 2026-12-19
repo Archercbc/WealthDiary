@@ -81,7 +81,7 @@ export function PriceUpdateButton({ initialStatus }: Props) {
   return (
     <>
       <button
-        className="btn min-h-9 px-2.5 text-sm font-semibold text-slate-600"
+        className="btn min-h-11 px-2.5 text-sm font-semibold text-slate-600 lg:min-h-9"
         onClick={handleUpdate}
         disabled={loading}
         title={
@@ -109,7 +109,7 @@ export function PriceUpdateButton({ initialStatus }: Props) {
       </button>
 
       {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg bg-slate-900 px-4 py-3 text-white shadow-xl">
+        <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-50 max-w-sm rounded-lg bg-slate-900 px-4 py-3 text-white shadow-xl lg:bottom-5 lg:right-5">
           <div className="font-bold">股價更新</div>
           <div className="mt-1 text-sm text-slate-300">{toast}</div>
         </div>

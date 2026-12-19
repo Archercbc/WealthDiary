@@ -97,15 +97,15 @@ export function RecurringManager({ rules, accounts }: { rules: RecurringRule[]; 
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold">固定扣款</h1>
-        <button type="button" className="btn btn-primary min-h-11 px-4 text-sm" onClick={() => setEditing("new")}>
-          新增
-        </button>
-      </div>
-      {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
+      {error ? <div className="text-sm font-bold text-red-700">{error}</div> : null}
 
       <section className="panel">
+        <div className="panel-head">
+          <h2 className="panel-title">扣款規則</h2>
+          <button type="button" className="btn btn-primary min-h-11 px-4 text-sm" onClick={() => setEditing("new")}>
+            新增
+          </button>
+        </div>
         {rules.length === 0 ? (
           <div className="grid gap-3 p-4">
             <div className="text-sm font-bold text-slate-600">從常見項目開始</div>
@@ -282,7 +282,7 @@ function RuleDialog({
         </div>
         <div className="panel-note">若當月沒有這一天（例如 31 日），會記在該月最後一天。</div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1 rounded-lg border p-1" style={{ borderColor: "var(--line)" }}>
           {(
             [
               ["expense", "支出"],
@@ -292,9 +292,7 @@ function RuleDialog({
             <button
               key={value}
               type="button"
-              className={`min-h-11 rounded-full border text-sm font-bold ${
-                direction === value ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-white"
-              }`}
+              className={`btn min-h-11 text-sm ${direction === value ? "btn-primary" : ""}`}
               onClick={() => {
                 setDirection(value);
                 const next: readonly string[] = value === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -311,9 +309,7 @@ function RuleDialog({
             <button
               key={item}
               type="button"
-              className={`min-h-11 rounded-full border px-3 text-sm font-bold ${
-                category === item ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-white"
-              }`}
+              className={`btn min-h-11 px-3 text-sm ${category === item ? "btn-primary" : ""}`}
               onClick={() => setCategory(item)}
             >
               {item}
@@ -325,7 +321,9 @@ function RuleDialog({
           帳戶
           <select name="account_id" defaultValue={rule?.account_id ?? ""} className={field}>
             <option value="">預設付款帳戶</option>
-            {accounts.map((account) => (
+            {accounts
+              .filter((account) => account.use_for_ledger || account.id === rule?.account_id)
+              .map((account) => (
               <option key={account.id} value={account.id}>
                 {account.pay_kind === "credit_card" ? `${account.name}（家人支付）` : account.name}
               </option>
@@ -334,7 +332,7 @@ function RuleDialog({
         </label>
 
         <input name="note" defaultValue={rule?.note ?? ""} placeholder="備註" className={field} />
-        {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
+        {error ? <div className="text-sm font-bold text-red-700">{error}</div> : null}
         <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
           {busy ? "儲存中..." : "儲存"}
         </button>

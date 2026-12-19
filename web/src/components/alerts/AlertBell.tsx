@@ -14,7 +14,7 @@ export function AlertBell() {
   }, []);
 
   return (
-    <Link href="/alerts" className="relative btn min-h-9 px-3 text-sm" aria-label="提醒">
+    <Link href="/alerts" className="relative btn min-h-11 px-3 text-sm lg:min-h-9" aria-label="提醒">
       提醒
       {unread > 0 ? (
         <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-700 px-1 text-[10px] font-bold text-white">

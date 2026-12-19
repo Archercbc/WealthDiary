@@ -6,7 +6,7 @@ import { LedgerAlerts } from "@/components/ledger/LedgerAlerts";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "生活記帳" };
+export const metadata = { title: "記帳" };
 
 function taipeiToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -35,10 +35,13 @@ export default async function LedgerPage() {
     const catsRow = showAlerts ? "lg:row-start-4" : "lg:row-start-3";
 
     return (
-      <div className="min-w-0 space-y-3 lg:space-y-5">
-        <h1 className="text-lg font-extrabold lg:text-2xl">生活記帳</h1>
+      <div className="min-w-0 space-y-2 lg:space-y-5">
+        <div>
+          <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">記帳</h1>
+          <div className="mt-1 text-sm text-slate-500">今天還能花多少，記一筆只要項目加金額，例如「午餐 120」</div>
+        </div>
         {/* 只渲染一次。DOM 順序等於手機由上到下；桌面用欄列定位，預算卡跨列，避免把左欄撐開。 */}
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-5">
           <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <BudgetGauge summary={summary} />
           </div>
@@ -71,8 +74,8 @@ export default async function LedgerPage() {
     const error = e instanceof Error ? e.message : "讀取失敗";
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-extrabold">生活記帳</h1>
-        <p className="text-amber-700">{error}</p>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">記帳</h1>
+        <div className="text-amber-700">{error}</div>
       </div>
     );
   }

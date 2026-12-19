@@ -41,7 +41,7 @@ export default async function PerformancePage({
   if (error || !report) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-extrabold">績效</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">績效</h1>
         <p className="text-amber-700">{error ?? "無法計算績效"}</p>
       </div>
     );
@@ -54,7 +54,7 @@ export default async function PerformancePage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold">績效</h1>
+          <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">績效</h1>
           <p className="mt-1 text-sm text-slate-500">
             移動平均成本 · 賣出含 0.3% 證交稅 · {from} ～ {to}
           </p>

@@ -32,7 +32,7 @@ export function Modal({ open, title, onClose, children }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 my-auto max-h-[min(90dvh,calc(100dvh-2rem))] w-full overflow-y-auto rounded-xl border bg-white p-5 shadow-xl sm:max-w-lg"
+        className="relative z-10 my-auto max-h-[min(90dvh,calc(100dvh-2rem))] w-full min-w-0 overflow-y-auto rounded-xl border bg-white p-5 shadow-xl sm:max-w-lg"
         style={{ borderColor: "var(--line)" }}
       >
         <div className="mb-4 flex items-center justify-between gap-3">

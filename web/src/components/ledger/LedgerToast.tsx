@@ -38,7 +38,7 @@ export function LedgerToastProvider({ children }: { children: React.ReactNode })
     <ToastContext.Provider value={{ show: setToast }}>
       {children}
       {toast ? (
-        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-50 flex items-center gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-xl lg:bottom-5">
+        <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-50 flex items-center gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-xl lg:bottom-5">
           <span>{toast.label}</span>
           <button type="button" className="min-h-11 font-bold text-teal-200" onClick={() => void undo()}>
             復原
@@ -46,7 +46,7 @@ export function LedgerToastProvider({ children }: { children: React.ReactNode })
         </div>
       ) : null}
       {error ? (
-        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-50 rounded-lg bg-red-800 px-4 py-3 text-sm font-bold text-white lg:bottom-5">
+        <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-50 rounded-lg bg-red-800 px-4 py-3 text-sm font-bold text-white lg:bottom-5">
           {error}
         </div>
       ) : null}

@@ -24,7 +24,7 @@ export default async function AlertsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-extrabold">提醒</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">提醒</h1>
         <p className="mt-1 text-sm text-slate-500">
           收盤 Cron 後自動掃描；均線比的是收盤價相對前一日 MA。通知目前僅站內。
         </p>

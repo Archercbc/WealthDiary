@@ -717,7 +717,7 @@ async function assertLedgerAccount(id: string): Promise<void> {
     select use_for_ledger from accounts where id = ${id}
   `;
   if (!row) throw new LedgerHttpError(400, "找不到這個帳戶");
-  if (row.use_for_ledger !== true) throw new LedgerHttpError(400, "此帳戶尚未啟用記帳，請先到「設定」開啟");
+  if (row.use_for_ledger !== true) throw new LedgerHttpError(400, "此帳戶尚未啟用記帳，請先到「現金帳戶」開啟");
 }
 
 export async function createLedgerTransaction(input: TransactionInput): Promise<LedgerTransaction> {

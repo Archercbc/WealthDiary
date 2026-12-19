@@ -1,5 +1,6 @@
 import { getDashboardSummary } from "@/services/dashboard";
 import { listClosedPositions } from "@/services/holdings";
+import { getLedgerSummary, type LedgerSummary } from "@/services/ledger";
 import { DashboardToolbar } from "@/components/dashboard/DashboardToolbar";
 import { DeferredDashboardCharts } from "@/components/dashboard/DeferredDashboardCharts";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
@@ -30,6 +31,35 @@ function buildInsight(s: DashSummary) {
   return { trendLabel, trendUp };
 }
 
+function LedgerLifeCard({ summary }: { summary: LedgerSummary }) {
+  const hasBudget = summary.budget > 0;
+  const left = summary.today_budget - summary.today_spent;
+  const over = hasBudget && left < 0;
+  return (
+    <Link
+      href="/ledger"
+      className="rounded-xl border bg-white px-4 py-3 transition hover:shadow-md"
+      style={{ borderColor: "var(--line)" }}
+    >
+      <div className="text-xs font-bold text-slate-500">
+        {hasBudget ? (over ? "生活 · 今日超支" : "生活 · 今日可用") : "生活 · 本月支出"}
+      </div>
+      {hasBudget ? (
+        <div className={`mt-1 text-xl font-extrabold tabular-nums ${over ? "text-[var(--amber)]" : "text-slate-900"}`}>
+          {formatTwd(Math.abs(left))}
+        </div>
+      ) : (
+        <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">{formatTwd(summary.spent)}</div>
+      )}
+      <div className="mt-0.5 text-xs text-slate-500">
+        {hasBudget
+          ? `本月支出 ${formatTwd(summary.spent)} / 預算 ${formatTwd(summary.budget)}`
+          : "設定預算"}
+      </div>
+    </Link>
+  );
+}
+
 function ErrorBanner({ message }: { message: string }) {
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -56,11 +86,19 @@ export default async function DashboardPage() {
     /* 已結清持股讀取失敗時視為 0 檔 */
   }
 
+  // 記帳失敗不能拖垮總覽；循序查詢，避免 pooler pipeline
+  let ledger: LedgerSummary | null = null;
+  try {
+    ledger = await getLedgerSummary();
+  } catch {
+    ledger = null;
+  }
+
   // 全部失敗時仍顯示有用資訊
   if (!summary) {
     return (
       <div className="space-y-5">
-        <h1 className="text-2xl font-extrabold">總覽</h1>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">總覽</h1>
         <ErrorBanner message={summaryError ?? "無法連線資料庫，請稍後重新整理頁面。"} />
       </div>
     );
@@ -85,7 +123,7 @@ export default async function DashboardPage() {
       />
 
       {/* 績效摘要：賺／虧最多與帳戶資訊已有專屬面板，這裡只放不重複的損益數字 */}
-      <section className="grid gap-2 sm:grid-cols-3">
+      <section className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border bg-white px-4 py-3" style={{ borderColor: "var(--line)" }}>
           <div className="text-xs font-bold text-slate-500">未實現損益</div>
           <div className={`mt-1 text-xl font-extrabold tabular-nums ${s.unrealized_pnl >= 0 ? "positive" : "negative"}`}>
@@ -118,6 +156,8 @@ export default async function DashboardPage() {
           </div>
           <div className="mt-0.5 text-xs text-slate-500">未實現 + 已實現</div>
         </div>
+
+        {ledger ? <LedgerLifeCard summary={ledger} /> : null}
       </section>
 
       {/* 圖表區 */}

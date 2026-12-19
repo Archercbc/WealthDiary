@@ -24,11 +24,40 @@ export type Account = {
 export type CreateAccountInput = {
   name: string;
   institution?: string;
-  account_type: string;
+  account_type?: string;
   currency?: string;
   initial_cash?: number;
   note?: string;
+  pay_kind?: "cash" | "credit_card" | "bank" | "e_wallet" | null;
+  use_for_stock?: boolean;
+  use_for_ledger?: boolean;
+  is_default_payment?: boolean;
+  statement_day?: number | null;
+  due_day?: number | null;
 };
+
+const PAY_KINDS = ["cash", "credit_card", "bank", "e_wallet"] as const;
+const PAY_KIND_LABEL: Record<(typeof PAY_KINDS)[number], string> = {
+  cash: "現金",
+  credit_card: "信用卡",
+  bank: "銀行",
+  e_wallet: "電子錢包",
+};
+
+function parsePayKind(value: unknown): (typeof PAY_KINDS)[number] | null {
+  if (value == null || value === "") return null;
+  if (!PAY_KINDS.includes(value as (typeof PAY_KINDS)[number])) {
+    throw new Error("付款方式必須是現金、銀行、信用卡或電子錢包");
+  }
+  return value as (typeof PAY_KINDS)[number];
+}
+
+function parseDay(value: unknown, label: string): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 31) throw new Error(`${label}須為 1 到 31`);
+  return n;
+}
 
 export async function listAccounts(): Promise<Account[]> {
   const sql = getDb();
@@ -40,19 +69,53 @@ export async function listAccounts(): Promise<Account[]> {
 
 export async function createAccount(input: CreateAccountInput): Promise<Account> {
   const sql = getDb();
-  const [row] = await sql<Account[]>`
-    insert into accounts (name, institution, account_type, currency, initial_cash, note)
-    values (
-      ${input.name},
-      ${input.institution ?? null},
-      ${input.account_type},
-      ${input.currency ?? "TWD"},
-      ${input.initial_cash ?? 0},
-      ${input.note ?? null}
-    )
-    returning *
-  `;
-  return row;
+  const name = String(input.name ?? "").trim();
+  if (!name) throw new Error("帳戶名稱必填");
+
+  const payKind = parsePayKind(input.pay_kind);
+  const useForStock = input.use_for_stock !== false;
+  const useForLedger = input.use_for_ledger === true;
+  const isDefault = input.is_default_payment === true;
+  const statementDay = payKind === "credit_card" ? parseDay(input.statement_day, "結帳日") : null;
+  const dueDay = payKind === "credit_card" ? parseDay(input.due_day, "繳費日") : null;
+  const accountType =
+    String(input.account_type ?? "").trim() ||
+    (payKind ? PAY_KIND_LABEL[payKind] : "股票交割戶");
+
+  const insert = async (q: typeof sql) => {
+    const [row] = await q<Account[]>`
+      insert into accounts (
+        name, institution, account_type, currency, initial_cash, note,
+        pay_kind, is_default_payment, statement_day, due_day,
+        use_for_stock, use_for_ledger
+      )
+      values (
+        ${name},
+        ${input.institution ?? null},
+        ${accountType},
+        ${input.currency ?? "TWD"},
+        ${input.initial_cash ?? 0},
+        ${input.note ?? null},
+        ${payKind},
+        ${isDefault},
+        ${statementDay},
+        ${dueDay},
+        ${useForStock},
+        ${useForLedger}
+      )
+      returning *
+    `;
+    return row;
+  };
+
+  // 預設付款全系統只能有一個，先清掉其他再插入
+  if (isDefault) {
+    return sql.begin(async (tx) => {
+      await tx`update accounts set is_default_payment = false, updated_at = now() where is_default_payment`;
+      return insert(tx as unknown as typeof sql);
+    });
+  }
+  return insert(sql);
 }
 
 /** 帳戶現金 = 初始現金 + 資金流 + 交易現金影響 + 生活記帳 */

@@ -84,7 +84,10 @@ export default async function HistoryPage({
     return (
       <div className="min-w-0 space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <h1 className="text-2xl font-extrabold">明細與對帳</h1>
+          <div>
+            <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">明細與對帳</h1>
+            <div className="mt-1 text-sm text-slate-500">依月份查看紀錄，勾選後標記已對帳</div>
+          </div>
           <div className="text-sm font-bold text-slate-500">
             {transactions.length} 筆
             {sum.open > 0 ? ` · 未對帳 ${sum.open}` : ""}
@@ -118,8 +121,8 @@ export default async function HistoryPage({
     const error = e instanceof Error ? e.message : "讀取失敗";
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-extrabold">明細與對帳</h1>
-        <p className="text-amber-700">{error}</p>
+        <h1 className="sr-only text-2xl font-extrabold lg:not-sr-only">明細與對帳</h1>
+        <div className="text-amber-700">{error}</div>
       </div>
     );
   }

@@ -28,13 +28,11 @@ function todayLeft(summary: LedgerSummary) {
   return summary.today_budget - summary.today_spent;
 }
 
-function MiniStat({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
+function Metric({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
   return (
-    <div className="rounded-lg border bg-white px-3 py-2.5" style={{ borderColor: "var(--line)" }}>
-      <div className="text-xs font-bold text-slate-500">{label}</div>
-      <div className={`mt-0.5 text-base font-extrabold tabular-nums ${warn ? "text-[var(--red)]" : "text-slate-900"}`}>
-        {value}
-      </div>
+    <div className="metric min-h-0 p-3 lg:min-h-[118px] lg:p-4">
+      <div className="metric-label">{label}</div>
+      <div className={`metric-value text-xl lg:text-[28px] ${warn ? "text-[var(--amber)]" : ""}`}>{value}</div>
     </div>
   );
 }
@@ -42,19 +40,18 @@ function MiniStat({ label, value, warn = false }: { label: string; value: string
 function DetailStats({ summary }: { summary: LedgerSummary }) {
   return (
     <div className="grid gap-2">
-      {/* 四格剛好 2x2；今日超支只留在上方大數字，避免重複 */}
       <div className="grid grid-cols-2 gap-2">
-        <MiniStat label="未來 7 天可用" value={formatTwd(summary.weekly_allowance)} />
-        <MiniStat label="今日已花" value={formatTwd(summary.today_spent)} />
-        <MiniStat label="刷卡（家人支付）" value={formatTwd(summary.credit_card_spent)} />
-        <MiniStat label="本月收入" value={formatTwd(summary.income)} />
+        <Metric label="未來 7 天可用" value={formatTwd(summary.weekly_allowance)} />
+        <Metric label="今日已花" value={formatTwd(summary.today_spent)} />
+        <Metric label="刷卡（家人支付）" value={formatTwd(summary.credit_card_spent)} />
+        <Metric label="本月收入" value={formatTwd(summary.income)} />
       </div>
-      {summary.income > 0 ? <MiniStat label="本月結餘" value={formatTwd(summary.balance)} warn={summary.balance < 0} /> : null}
+      {summary.income > 0 ? <Metric label="本月結餘" value={formatTwd(summary.balance)} warn={summary.balance < 0} /> : null}
     </div>
   );
 }
 
-/** 手機一列就好，桌面右欄才展開成完整預算卡。 */
+/** 手機一列就好，桌面才展開成完整預算卡。只渲染一份 DOM。 */
 export function BudgetGauge({ summary }: { summary: LedgerSummary }) {
   const [open, setOpen] = useState(false);
   const left = todayLeft(summary);
@@ -65,73 +62,59 @@ export function BudgetGauge({ summary }: { summary: LedgerSummary }) {
   const muted = `未來 7 天 ${formatTwd(summary.weekly_allowance)} · 今日已花 ${formatTwd(summary.today_spent)} · 刷卡 ${formatTwd(summary.credit_card_spent)}`;
 
   return (
-    <>
-      <section className="panel px-3 py-2.5 lg:hidden">
-        {summary.budget <= 0 ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-extrabold">尚未設定預算</div>
-            <Link href="/ledger/settings" className="btn btn-primary min-h-11 px-3 text-sm">
-              設定預算
+    <section className="panel px-3 py-2.5 lg:p-5">
+      {summary.budget <= 0 ? (
+        <div className="flex items-center justify-between gap-2 lg:block">
+          <div>
+            <div className="hidden text-sm font-bold text-slate-500 lg:block">本月剩餘可用</div>
+            <div className="text-sm font-extrabold lg:mt-1 lg:text-2xl">尚未設定預算</div>
+          </div>
+          <Link href="/ledger/settings" className="btn btn-primary min-h-11 px-3 text-sm lg:mt-4">
+            設定預算
+          </Link>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-end justify-between gap-3 lg:items-start">
+            <div>
+              <div className="text-xs font-bold text-slate-500 lg:text-sm">{overToday ? "今日超支" : "今日可用"}</div>
+              <div className={`text-[1.65rem] font-extrabold leading-none tabular-nums lg:mt-1 lg:text-4xl ${overToday ? "text-[var(--red)]" : "text-[var(--teal)]"}`}>
+                {formatTwd(Math.abs(left))}
+              </div>
+            </div>
+            <div className="pb-0.5 text-xs font-bold text-slate-500 lg:hidden">剩餘 {summary.days_left} 天</div>
+            <Link href="/ledger/settings" className="hidden text-sm font-bold text-teal-800 lg:inline">
+              調整預算
             </Link>
           </div>
-        ) : (
-          <>
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-slate-500">{overToday ? "今日超支" : "今日可用"}</div>
-                <div className={`text-[1.65rem] font-extrabold leading-none tabular-nums ${overToday ? "text-[var(--red)]" : "text-[var(--teal)]"}`}>
-                  {formatTwd(Math.abs(left))}
-                </div>
-              </div>
-              <div className="pb-0.5 text-xs font-bold text-slate-500">剩餘 {summary.days_left} 天</div>
-            </div>
-            <div className={`mt-1 text-xs font-bold tabular-nums ${overMonth ? "text-[var(--red)]" : "text-slate-600"}`}>
-              本月剩餘 {formatTwd(summary.remaining)} / 預算 {formatTwd(summary.budget)}
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={Math.max(pct, 0)} aria-valuemin={0} aria-valuemax={100} aria-label="本月預算使用率">
-              <div className="h-full rounded-full" style={{ width: `${width}%`, background: barColor(summary.progress) }} />
-            </div>
-            <button type="button" className="mt-0.5 flex min-h-11 w-full items-center text-left text-xs font-bold text-slate-500" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-              <span className="truncate">{open ? "收合" : muted}</span>
-            </button>
-            {open ? <DetailStats summary={summary} /> : null}
-          </>
-        )}
-      </section>
-
-      <section className="panel hidden p-4 sm:p-5 lg:block">
-        {summary.budget <= 0 ? (
-          <>
-            <div className="text-sm font-bold text-slate-500">本月剩餘可用</div>
-            <div className="mt-1 text-2xl font-extrabold">尚未設定預算</div>
-            <Link href="/ledger/settings" className="btn btn-primary mt-4 min-h-11 px-4">
-              設定每月預算
-            </Link>
-          </>
-        ) : (
-          <>
-            <div className="flex items-start justify-between gap-3">
-              <div className="text-sm font-bold text-slate-500">{overToday ? "今日超支" : "今日可用"}</div>
-              <Link href="/ledger/settings" className="text-sm font-bold text-teal-800">
-                調整預算
-              </Link>
-            </div>
-            <div className={`mt-1 text-4xl font-extrabold tabular-nums ${overToday ? "text-[var(--red)]" : "text-[var(--teal)]"}`}>
-              {formatTwd(Math.abs(left))}
-            </div>
-            <div className="mt-2 text-sm font-bold tabular-nums text-slate-600">
-              本月剩餘 {formatTwd(summary.remaining)} / 預算 {formatTwd(summary.budget)} · 剩餘 {summary.days_left} 天
-            </div>
-            <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={Math.max(pct, 0)} aria-valuemin={0} aria-valuemax={100} aria-label="本月預算使用率">
-              <div className="h-full rounded-full" style={{ width: `${width}%`, background: barColor(summary.progress) }} />
-            </div>
-            <div className="mt-4">
-              <DetailStats summary={summary} />
-            </div>
-          </>
-        )}
-      </section>
-    </>
+          <div className={`mt-1 text-xs font-bold tabular-nums lg:mt-2 lg:text-sm ${overMonth ? "text-[var(--red)]" : "text-slate-600"}`}>
+            本月剩餘 {formatTwd(summary.remaining)} / 預算 {formatTwd(summary.budget)}
+            <span className="hidden lg:inline"> · 剩餘 {summary.days_left} 天</span>
+          </div>
+          <div
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 lg:mt-3 lg:h-2.5"
+            role="progressbar"
+            aria-valuenow={Math.max(pct, 0)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="本月預算使用率"
+          >
+            <div className="h-full rounded-full" style={{ width: `${width}%`, background: barColor(summary.progress) }} />
+          </div>
+          <button
+            type="button"
+            className="mt-0.5 flex min-h-11 w-full items-center text-left text-xs font-bold text-slate-500 lg:hidden"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            <span className="truncate">{open ? "收合" : muted}</span>
+          </button>
+          <div className={`${open ? "mt-2 block" : "hidden"} lg:mt-4 lg:block`}>
+            <DetailStats summary={summary} />
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
