@@ -56,11 +56,21 @@ async function upsertMonth(monthIso) {
     ),
     trade_net as (
       select coalesce(sum(cash_impact), 0) as net from trade_amounts where trade_date <= ${asOf}
+    ),
+    -- 與 src/services/monthlySnapshots.ts 的 computeCashAsOf 一致：含生活記帳、扣掉共用人份額
+    ledger_net as (
+      select coalesce(sum(net), 0) as net from ledger_cash_effects where effect_date <= ${asOf}
+    ),
+    shared_net as (
+      select (select coalesce(sum(shared_initial), 0) from accounts)
+        + (select coalesce(sum(net), 0) from shared_owner_effects where effect_date <= ${asOf}) as net
     )
     select (
       (select coalesce(sum(initial_cash), 0) from accounts)
       + (select net from flow_net)
       + (select net from trade_net)
+      + (select net from ledger_net)
+      - (select net from shared_net)
     )::float8 as cash
   `;
 
@@ -94,13 +104,22 @@ async function upsertMonth(monthIso) {
   }
 
   const end = monthEnd(monthIso);
+  // 與 computeNetDeposit 一致：生活收支算入出金，共用人的錢不算我的入金
   const [dep] = await sql`
-    select coalesce(sum(case
-      when flow_type = 'deposit' then amount
-      when flow_type = 'withdrawal' then -amount
-      else 0 end), 0)::float8 as net
-    from cash_flows
-    where flow_date >= ${monthIso} and flow_date <= ${end}
+    select coalesce(sum(net), 0)::float8 as net from (
+      select case
+        when flow_type = 'deposit' then amount
+        when flow_type = 'withdrawal' then -amount
+        else 0 end as net
+      from cash_flows
+      where flow_date >= ${monthIso} and flow_date <= ${end}
+      union all
+      select net from ledger_cash_effects
+      where is_external and effect_date >= ${monthIso} and effect_date <= ${end}
+      union all
+      select -net from shared_owner_effects
+      where effect_date >= ${monthIso} and effect_date <= ${end}
+    ) t
   `;
 
   const d = new Date(`${monthIso}T00:00:00Z`);

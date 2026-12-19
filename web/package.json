@@ -13,7 +13,8 @@
     "db:init-ohlc": "node scripts/init-ohlc.mjs",
     "db:sync-monthly": "node scripts/sync-monthly.mjs",
     "db:patch-features": "node scripts/patch-features.mjs",
-    "db:patch-ledger": "node scripts/patch-ledger.mjs"
+    "db:patch-ledger": "node scripts/patch-ledger.mjs",
+    "db:patch-shared": "node scripts/patch-shared-account.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

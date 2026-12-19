@@ -101,11 +101,23 @@ export function AccountDetailModal({ account, onClose }: Props) {
       <div className="min-w-0 space-y-4">
         <div className="grid min-w-0 grid-cols-2 gap-3 text-sm">
           <div className="min-w-0">
-            <span className="text-xs text-slate-500">餘額</span>
+            <span className="text-xs text-slate-500">{account.shared_with ? "我的餘額" : "餘額"}</span>
             <div className={`text-lg font-extrabold tabular-nums ${account.cash_balance < 0 ? "negative" : ""}`}>
               {formatTwd(account.cash_balance)}
             </div>
           </div>
+          {account.shared_with ? (
+            <>
+              <div className="min-w-0">
+                <span className="text-xs text-slate-500">銀行實際餘額</span>
+                <div className="font-semibold tabular-nums">{formatTwd(account.bank_balance ?? 0)}</div>
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs text-slate-500">{account.shared_with}的份額（不計入我的資產）</span>
+                <div className="font-semibold tabular-nums">{formatTwd(account.shared_balance ?? 0)}</div>
+              </div>
+            </>
+          ) : null}
           <div className="min-w-0">
             <span className="text-xs text-slate-500">金融機構</span>
             <div className="font-semibold">{account.institution ?? "—"}</div>

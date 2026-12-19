@@ -19,6 +19,10 @@ export type Account = {
   use_for_stock?: boolean;
   /** 生活記帳是否可選 */
   use_for_ledger?: boolean;
+  /** 共用人名稱（如「媽媽」）；null 代表帳戶只屬於我 */
+  shared_with?: string | null;
+  /** 共用人的期初份額 */
+  shared_initial?: string;
 };
 
 export type CreateAccountInput = {
@@ -118,12 +122,15 @@ export async function createAccount(input: CreateAccountInput): Promise<Account>
   return insert(sql);
 }
 
-/** 帳戶現金 = 初始現金 + 資金流 + 交易現金影響 + 生活記帳 */
+/**
+ * 我在這個帳戶的現金 = 初始現金 + 資金流 + 交易現金影響 + 生活記帳 − 共用人份額。
+ * 沒有共用人的帳戶，共用人份額為 0。
+ */
 export async function getAccountCash(accountId: string): Promise<number> {
   const sql = getDb();
 
-  const [account] = await sql<{ initial_cash: string }[]>`
-    select initial_cash from accounts where id = ${accountId}
+  const [account] = await sql<{ initial_cash: string; shared_initial: string }[]>`
+    select initial_cash, shared_initial from accounts where id = ${accountId}
   `;
   if (!account) return 0;
 
@@ -153,15 +160,29 @@ export async function getAccountCash(accountId: string): Promise<number> {
     where account_id = ${accountId}
   `;
 
+  const [shared] = await sql<{ net: string | null }[]>`
+    select coalesce(sum(net), 0) as net
+    from shared_owner_effects
+    where account_id = ${accountId}
+  `;
+
   return (
     Number(account.initial_cash) +
     Number(flows?.net ?? 0) +
     Number(trades?.net ?? 0) +
-    Number(ledger?.net ?? 0)
+    Number(ledger?.net ?? 0) -
+    (Number(account.shared_initial) + Number(shared?.net ?? 0))
   );
 }
 
-export type AccountWithCash = Account & { cash_balance: number };
+export type AccountWithCash = Account & {
+  /** 我的部分：計入總資產 */
+  cash_balance: number;
+  /** 銀行實際餘額（含共用人的錢），對帳用 */
+  bank_balance: number;
+  /** 共用人的份額；沒有共用人時為 0 */
+  shared_balance: number;
+};
 
 export async function listAccountsWithCash(): Promise<AccountWithCash[]> {
   const sql = getDb();
@@ -195,8 +216,21 @@ export async function listAccountsWithCash(): Promise<AccountWithCash[]> {
     netByAccount.set(row.account_id, (netByAccount.get(row.account_id) ?? 0) + Number(row.net));
   }
 
-  return accounts.map((a) => ({
-    ...a,
-    cash_balance: Number(a.initial_cash) + (netByAccount.get(a.id) ?? 0),
-  }));
+  const sharedRows = await sql<{ account_id: string; net: string }[]>`
+    select account_id, sum(net) as net
+    from shared_owner_effects
+    group by account_id
+  `;
+  const sharedByAccount = new Map(sharedRows.map((row) => [row.account_id, Number(row.net)]));
+
+  return accounts.map((a) => {
+    const bank = Number(a.initial_cash) + (netByAccount.get(a.id) ?? 0);
+    const shared = Number(a.shared_initial ?? 0) + (sharedByAccount.get(a.id) ?? 0);
+    return {
+      ...a,
+      cash_balance: bank - shared,
+      bank_balance: bank,
+      shared_balance: shared,
+    };
+  });
 }

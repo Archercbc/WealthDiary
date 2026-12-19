@@ -25,6 +25,9 @@ export default async function CashPage() {
 
   const sorted = [...accounts!].sort((a, b) => b.cash_balance - a.cash_balance);
   const totalCash = sorted.reduce((s, a) => s + a.cash_balance, 0);
+  // 共用帳戶裡別人的錢：不算我的總現金，另外標出來
+  const sharedTotal = sorted.reduce((s, a) => s + (a.shared_with ? a.shared_balance : 0), 0);
+  const sharedOwners = [...new Set(sorted.map((a) => a.shared_with).filter((v): v is string => !!v))];
   // 現金錢包不拿來買股票，可投資現金只算股票帳戶
   const investableCash = sorted
     .filter((a) => a.use_for_stock !== false)
@@ -46,7 +49,10 @@ export default async function CashPage() {
         <div className="metric">
           <div className="metric-label">總現金</div>
           <div className={`metric-value ${totalCash < 0 ? "negative" : ""}`}>{formatTwd(totalCash)}</div>
-          <div className="metric-sub">{sorted.length} 個帳戶</div>
+          <div className="metric-sub">
+            {sorted.length} 個帳戶
+            {sharedOwners.length > 0 ? ` · 不含${sharedOwners.join("／")} ${formatTwd(sharedTotal)}` : ""}
+          </div>
         </div>
         <div className="metric">
           <div className="metric-label">最大現金帳戶</div>

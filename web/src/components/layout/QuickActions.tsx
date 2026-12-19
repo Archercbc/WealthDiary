@@ -7,7 +7,7 @@ import { QuickEntry } from "@/components/ledger/QuickEntry";
 import { formatNumber } from "@/lib/money";
 import type { LedgerAccount, LedgerTemplate } from "@/services/ledger";
 
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; shared_with?: string | null };
 type SecurityOption = { id: string; symbol: string; name: string | null; security_type: string };
 type SellableOption = { security_id: string; symbol: string; name: string | null; quantity: number };
 
@@ -178,6 +178,7 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
           from_account_id: fd.get("from_account_id") || undefined,
           to_account_id: fd.get("to_account_id") || undefined,
           note: fd.get("note") || undefined,
+          for_shared_owner: fd.get("for_shared_owner") === "on",
         }),
       });
       const data = await res.json();
@@ -193,6 +194,7 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
 
   const accounts = options?.accounts ?? [];
   const sellable = options?.sellable ?? [];
+  const sharedOwners = [...new Set(accounts.map((a) => a.shared_with).filter((v): v is string => !!v))];
 
   return (
     <QuickActionsContext.Provider value={{ openLedger, openTrade, openFlow }}>
@@ -371,6 +373,15 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
             ))}
           </select>
           <input name="note" placeholder="備註" className="min-h-11 w-full min-w-0 rounded-lg border px-3 py-2 text-base" />
+          {sharedOwners.length > 0 ? (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input name="for_shared_owner" type="checkbox" className="h-4 w-4" />
+              <span>
+                這筆是{sharedOwners.join("／")}的錢
+                <span className="ml-1 text-xs text-slate-500">（共用帳戶用；不算我的入金與資產）</span>
+              </span>
+            </label>
+          ) : null}
           {error ? <div className="text-sm text-red-700">{error}</div> : null}
           <button type="submit" className="btn btn-primary min-h-11" disabled={busy || optionsLoading}>
             {busy ? "儲存中..." : "儲存資金流"}

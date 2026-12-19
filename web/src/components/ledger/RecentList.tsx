@@ -115,6 +115,7 @@ function withMissingAccounts(accounts: LedgerAccount[], transactions: LedgerTran
         due_day: null,
         use_for_stock: false,
         use_for_ledger: true,
+        shared_with: null,
       });
     }
     if (tx.to_account_id && !map.has(tx.to_account_id)) {
@@ -127,6 +128,7 @@ function withMissingAccounts(accounts: LedgerAccount[], transactions: LedgerTran
         due_day: null,
         use_for_stock: false,
         use_for_ledger: true,
+        shared_with: null,
       });
     }
   }

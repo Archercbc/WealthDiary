@@ -247,6 +247,7 @@ export default async function ActivityPage({
               title: f.title,
               from_account_name: f.from_account_name ?? null,
               to_account_name: f.to_account_name ?? null,
+              for_shared_owner: f.for_shared_owner === true,
             }))}
           />
         </div>

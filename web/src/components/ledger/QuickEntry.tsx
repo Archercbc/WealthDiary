@@ -140,6 +140,8 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today, embed
   const [category, setCategory] = useState<string | null>(null);
   const [categoryLocked, setCategoryLocked] = useState(false);
   const [toAccountId, setToAccountId] = useState<string | null>(null);
+  // 從共用帳戶轉出時，預設是共用人（如媽媽）的錢；取消勾選代表轉出我自己的錢
+  const [notFromShared, setNotFromShared] = useState(false);
   const [memo, setMemo] = useState("");
   const [extraTags, setExtraTags] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,6 +166,8 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today, embed
     ? accountId
     : (parsedAccount ?? pickAccountId(accounts, accountId ?? defaultAccountId));
   const account = accounts.find((item) => item.id === effectiveAccountId) ?? null;
+  const sharedOwner = effectiveDirection === "transfer" ? (account?.shared_with ?? null) : null;
+  const fromShared = sharedOwner != null && !notFromShared;
   const categoryOptions = effectiveDirection === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const effectiveCategory =
     categoryLocked && category
@@ -303,6 +307,7 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today, embed
           category: effectiveCategory,
           account_id: effectiveAccountId ?? undefined,
           to_account_id: effectiveDirection === "transfer" ? toAccountId : undefined,
+          from_shared_owner: effectiveDirection === "transfer" ? fromShared : undefined,
           memo: memo.trim() || undefined,
           tags,
           template_id: templateId ?? undefined,
@@ -536,6 +541,15 @@ export function QuickEntry({ accounts, templates, defaultAccountId, today, embed
                     </button>
                   ))}
               </div>
+            ) : null}
+            {sharedOwner ? (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={fromShared} onChange={(e) => setNotFromShared(!e.target.checked)} />
+                <span>
+                  從{sharedOwner}的份轉出
+                  <span className="ml-1 text-xs text-slate-500">（算我的收入，如零用錢）</span>
+                </span>
+              </label>
             ) : null}
             <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="備註" enterKeyHint="done" className={field} />
             <input value={extraTags} onChange={(e) => setExtraTags(e.target.value)} placeholder="其他標籤，以空白或逗號分隔" enterKeyHint="done" className={field} />

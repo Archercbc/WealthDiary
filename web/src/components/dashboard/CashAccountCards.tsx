@@ -22,7 +22,12 @@ export type CashAccount = {
   name: string;
   institution: string | null;
   account_type: string;
+  /** 我的部分；共用帳戶已扣掉共用人的份額 */
   cash_balance: number;
+  /** 銀行實際餘額（含共用人的錢） */
+  bank_balance?: number;
+  shared_with?: string | null;
+  shared_balance?: number;
   pay_kind?: PayKind | null;
   is_default_payment?: boolean;
   statement_day?: number | null;
@@ -145,6 +150,11 @@ export function CashAccountCards({ accounts, totalCash }: Props) {
                   <div className={`mt-2 text-lg font-extrabold tabular-nums ${a.cash_balance < 0 ? "negative" : ""}`}>
                     {formatTwd(a.cash_balance)}
                   </div>
+                  {a.shared_with ? (
+                    <div className="text-xs text-slate-500 tabular-nums">
+                      銀行 {formatTwd(a.bank_balance ?? 0)} · {a.shared_with} {formatTwd(a.shared_balance ?? 0)}
+                    </div>
+                  ) : null}
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
                     <div className="h-1.5 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: a.cash_balance > 0 ? color : "#cbd5e1" }} />
                   </div>
