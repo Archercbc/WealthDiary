@@ -6,7 +6,6 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Archer 的資產日記",
   description: "個人股票與資產管理工具",
-  icons: { icon: "/favicon.ico" },
   appleWebApp: {
     capable: true,
     title: "WealthDiary",
