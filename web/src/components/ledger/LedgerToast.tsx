@@ -29,6 +29,7 @@ export function LedgerToastProvider({ children }: { children: React.ReactNode })
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "復原失敗");
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "復原失敗");
     }

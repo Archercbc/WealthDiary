@@ -52,6 +52,7 @@ export function LedgerAlerts({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "操作失敗");
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setHidden((prev) => {
         const next = new Set(prev);
