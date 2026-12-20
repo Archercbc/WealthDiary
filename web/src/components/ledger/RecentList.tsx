@@ -207,6 +207,7 @@ export function RecentList({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "更新失敗");
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新失敗");
     } finally {
@@ -228,6 +229,7 @@ export function RecentList({
       if (!res.ok) throw new Error(data.error ?? "對帳失敗");
       setSelected([]);
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "對帳失敗");
     } finally {
@@ -470,6 +472,7 @@ function EditDialog({
       if (!res.ok) throw new Error(data.error ?? "儲存失敗");
       onClose();
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "儲存失敗");
     } finally {
@@ -486,6 +489,7 @@ function EditDialog({
       if (!res.ok) throw new Error(data.error ?? "刪除失敗");
       onClose();
       router.refresh();
+      window.dispatchEvent(new Event("ledger:changed"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "刪除失敗");
       setBusy(false);
