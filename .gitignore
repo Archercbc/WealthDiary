@@ -5,5 +5,6 @@ venv/
 output/
 web/node_modules/
 web/.next/
+*.tsbuildinfo
 web/.env
 web/.env.local

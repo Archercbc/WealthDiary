@@ -23,10 +23,19 @@ begin
 end $$;
 
 -- 4. 共用人份額的異動（正數＝共用人的錢變多）
+--    轉入我的個人帳戶時，只扣轉出端的共用人份額；轉入端算我的資產（如媽媽轉零用錢給我）
 create or replace view shared_owner_effects as
 select to_account_id as account_id, flow_date as effect_date, amount as net
 from cash_flows
-where for_shared_owner and flow_type in ('deposit', 'transfer') and to_account_id is not null
+where for_shared_owner and flow_type = 'deposit' and to_account_id is not null
+union all
+select cf.to_account_id, cf.flow_date, cf.amount
+from cash_flows cf
+join accounts a on a.id = cf.to_account_id
+where cf.for_shared_owner
+  and cf.flow_type = 'transfer'
+  and cf.to_account_id is not null
+  and a.shared_with is not null
 union all
 select from_account_id, flow_date, -amount
 from cash_flows

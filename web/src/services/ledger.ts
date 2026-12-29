@@ -158,7 +158,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 interface AnySql {
   <T extends readonly (object | undefined)[] = AnyRow[]>(
     strings: TemplateStringsArray,
-    ...values: any[]
+    ...values: unknown[]
   ): Promise<T & { count: number }>;
   array(value: readonly unknown[], type?: number): unknown;
   json(value: unknown): unknown;

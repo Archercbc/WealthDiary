@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit --incremental false",
     "db:init": "node scripts/init-db.mjs",
     "db:seed": "node scripts/init-db.mjs",
     "db:patch-cash": "node scripts/patch-cash.mjs",
@@ -27,6 +28,7 @@
     "recharts": "^3.10.1"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",

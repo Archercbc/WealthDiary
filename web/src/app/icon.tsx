@@ -7,7 +7,6 @@ export const contentType = "image/png";
 
 export default function Icon() {
   return new ImageResponse(
-    // eslint-disable-next-line @next/next/no-img-element -- ImageResponse 只吃一般 img
     <img src={BRAND_MARK_SRC} width={32} height={32} alt="" />,
     { ...size }
   );

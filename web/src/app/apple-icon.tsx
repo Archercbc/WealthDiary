@@ -7,7 +7,6 @@ export const contentType = "image/png";
 
 export default function AppleIcon() {
   return new ImageResponse(
-    // eslint-disable-next-line @next/next/no-img-element -- ImageResponse 只吃一般 img
     <img src={BRAND_MARK_SRC} width={180} height={180} alt="" />,
     { ...size }
   );

@@ -382,7 +382,7 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
               <input name="for_shared_owner" type="checkbox" className="h-4 w-4" />
               <span>
                 這筆是{sharedOwners.join("／")}的錢
-                <span className="ml-1 text-xs text-slate-500">（共用帳戶用；不算我的入金與資產）</span>
+                <span className="ml-1 text-xs text-slate-500">（共同戶用；轉到我的帳戶後算我的資產）</span>
               </span>
             </label>
           ) : null}
