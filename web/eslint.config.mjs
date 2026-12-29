@@ -21,6 +21,11 @@ const config = [
     },
   },
   {
+    // ImageResponse 只吃一般 img。寫在這裡是因為行內 disable 註解在 Linux 與 Windows 的判定不同
+    files: ["src/app/icon.tsx", "src/app/apple-icon.tsx"],
+    rules: { "@next/next/no-img-element": "off" },
+  },
+  {
     // 資料庫腳本是命令列工具，本來就靠 console.log 回報進度
     files: ["scripts/**"],
     rules: { "no-console": "off" },
