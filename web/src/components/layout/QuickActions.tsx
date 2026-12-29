@@ -13,6 +13,8 @@ type SellableOption = { security_id: string; symbol: string; name: string | null
 
 type FormOptions = {
   accounts: AccountOption[];
+  /** 資金流可選股票帳戶與現金錢包 */
+  flow_accounts?: AccountOption[];
   securities: SecurityOption[];
   sellable: SellableOption[];
 };
@@ -193,8 +195,10 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
   }
 
   const accounts = options?.accounts ?? [];
+  // 資金流含現金錢包；舊回應沒有 flow_accounts 時退回股票帳戶
+  const flowAccounts = options?.flow_accounts ?? accounts;
   const sellable = options?.sellable ?? [];
-  const sharedOwners = [...new Set(accounts.map((a) => a.shared_with).filter((v): v is string => !!v))];
+  const sharedOwners = [...new Set(flowAccounts.map((a) => a.shared_with).filter((v): v is string => !!v))];
 
   return (
     <QuickActionsContext.Provider value={{ openLedger, openTrade, openFlow }}>
@@ -358,7 +362,7 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
           </label>
           <select name="from_account_id" className="min-h-11 w-full min-w-0 rounded-lg border px-3 py-2 text-base" disabled={optionsLoading}>
             <option value="">轉出帳戶（提領/轉帳）</option>
-            {accounts.map((a) => (
+            {flowAccounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
@@ -366,7 +370,7 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
           </select>
           <select name="to_account_id" className="min-h-11 w-full min-w-0 rounded-lg border px-3 py-2 text-base" disabled={optionsLoading}>
             <option value="">轉入帳戶（入金/轉帳）</option>
-            {accounts.map((a) => (
+            {flowAccounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
