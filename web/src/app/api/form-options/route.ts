@@ -18,9 +18,13 @@ export async function GET() {
 
     return NextResponse.json(
       {
-        // 股票交易／資金流只列股票帳戶，生活錢包與信用卡不混進來
+        // 股票交易只列股票帳戶，生活錢包與信用卡不混進來
         accounts: accounts
           .filter((a) => a.use_for_stock)
+          .map((a) => ({ id: a.id, name: a.name, shared_with: a.shared_with ?? null })),
+        // 資金流可在股票帳戶與現金錢包之間轉入轉出；信用卡仍排除
+        flow_accounts: accounts
+          .filter((a) => a.pay_kind !== "credit_card" && (a.use_for_stock || a.pay_kind === "cash"))
           .map((a) => ({ id: a.id, name: a.name, shared_with: a.shared_with ?? null })),
         securities: securities.map((s) => ({
           id: s.id,
