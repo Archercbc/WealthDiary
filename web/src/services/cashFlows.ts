@@ -10,10 +10,12 @@ export type CashFlow = {
   from_account_id: string | null;
   to_account_id: string | null;
   note: string | null;
-  /** 這筆錢屬於共用帳戶的共用人（如媽媽），不算我的入金／提領 */
+  /** 這筆錢從共用人份額進出。轉到我的個人帳戶時，轉入後算我的資產 */
   for_shared_owner: boolean;
   from_account_name?: string | null;
   to_account_name?: string | null;
+  from_shared_with?: string | null;
+  to_shared_with?: string | null;
 };
 
 export type CreateCashFlowInput = {
@@ -34,7 +36,9 @@ export async function listCashFlows(limit?: number): Promise<CashFlow[]> {
       cf.id, cf.title, cf.flow_date, cf.flow_type, cf.amount,
       cf.from_account_id, cf.to_account_id, cf.note, cf.for_shared_owner,
       fa.name as from_account_name,
-      ta.name as to_account_name
+      ta.name as to_account_name,
+      fa.shared_with as from_shared_with,
+      ta.shared_with as to_shared_with
     from cash_flows cf
     left join accounts fa on fa.id = cf.from_account_id
     left join accounts ta on ta.id = cf.to_account_id

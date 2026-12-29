@@ -16,9 +16,16 @@ export type CashFlowItem = {
   title: string | null;
   from_account_name: string | null;
   to_account_name: string | null;
+  from_shared_with?: string | null;
+  to_shared_with?: string | null;
   /** 共用帳戶裡共用人（如媽媽）的錢：不算進我的入金／提領 */
   for_shared_owner?: boolean;
 };
+
+/** 共用人從共同戶轉到我的帳戶：轉入後算我的資產，如零用錢 */
+function isGiftToMe(f: CashFlowItem) {
+  return f.for_shared_owner === true && f.flow_type === "transfer" && !!f.from_shared_with && !f.to_shared_with;
+}
 
 const RANGES = [
   { id: "3m", label: "近 3 個月", months: 3 },
@@ -92,9 +99,12 @@ export function CashFlowBoard({ flows }: { flows: CashFlowItem[] }) {
     return flows.filter((f) => f.flow_date >= iso);
   }, [flows, range]);
 
-  // 共用人的資金流另外列，不進我的入金／提領合計與圖表
-  const shared = filtered.filter((f) => f.for_shared_owner);
-  const mine = useMemo(() => filtered.filter((f) => !f.for_shared_owner), [filtered]);
+  // 共用人自己的入出金另外列；轉到我帳戶的零用錢算我的轉帳
+  const shared = filtered.filter((f) => f.for_shared_owner && !isGiftToMe(f));
+  const mine = useMemo(
+    () => filtered.filter((f) => !f.for_shared_owner || isGiftToMe(f)),
+    [filtered]
+  );
 
   const deposit = mine.filter((f) => f.flow_type === "deposit");
   const withdrawal = mine.filter((f) => f.flow_type === "withdrawal");
